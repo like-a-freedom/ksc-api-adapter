@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	adapter "github.com/kaspersky/ksc-api-adapter"
-	"github.com/kaspersky/ksc-api-adapter/internal/kscapitest"
+	adapter "github.com/like-a-freedom/ksc-api-adapter"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapitest"
 )
 
 func count(calls []kscapitest.Call, suffix string) int {

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	adapter "github.com/kaspersky/ksc-api-adapter"
+	adapter "github.com/like-a-freedom/ksc-api-adapter"
 )
 
 type rootPage struct {

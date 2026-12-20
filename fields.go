@@ -6,8 +6,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/kaspersky/ksc-api-adapter/internal/kscapi"
-	"github.com/kaspersky/ksc-api-adapter/internal/telemetry"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
 func deviceFields() []DeviceField { return []DeviceField{DisplayName, FQDN, Status, LastSeen} }
