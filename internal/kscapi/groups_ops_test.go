@@ -10,7 +10,7 @@ import (
 	ktest "github.com/like-a-freedom/ksc-api-adapter/internal/kscapitest"
 )
 
-func TestW1ExtOpsDispatchAndReplaySafety(t *testing.T) {
+func TestGroupsExtOpsDispatchAndReplaySafety(t *testing.T) {
 	var expiredOnce atomic.Bool
 	var addTagCalls atomic.Int32
 	client, _ := routesClient(t, map[string]ktest.HandlerFunc{
