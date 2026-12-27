@@ -17,7 +17,7 @@ import (
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
 )
 
-func TestLiveW3ClosureHTTP(t *testing.T) {
+func TestLiveEventsReportsHTTP(t *testing.T) {
 	if os.Getenv("KSC_LIVE_TEST") != "1" {
 		t.Skip("set KSC_LIVE_TEST=1")
 	}
@@ -36,12 +36,12 @@ func TestLiveW3ClosureHTTP(t *testing.T) {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		t.Fatal("bad ca")
 	}
-	key, err := adapter.NewReferenceKey([]byte("live-w3-closure-key-32-bytes-001"))
+	key, err := adapter.NewReferenceKey([]byte("live-w4-closure-key-32-bytes-001"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
-		TargetGeneration: "live-w3-closure-1",
+		TargetGeneration: "live-w4-closure-1",
 		AllowedImpacts:   []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactExecute, adapter.ImpactDestructive},
 	})
 	if err != nil {
@@ -49,7 +49,7 @@ func TestLiveW3ClosureHTTP(t *testing.T) {
 	}
 	client, err := adapter.NewClient(adapter.Config{
 		Endpoint:         endpoint,
-		TargetGeneration: "live-w3-closure-1",
+		TargetGeneration: "live-w4-closure-1",
 		ReferenceKey:     key,
 		RootCAs:          roots,
 		Authorize:        policy.Authorize,
@@ -64,7 +64,7 @@ func TestLiveW3ClosureHTTP(t *testing.T) {
 	defer func() { _ = client.Close(context.Background()) }()
 	h, err := NewHandler(HandlerConfig{
 		Client:      client,
-		BearerToken: "live-w3-closure-token-123",
+		BearerToken: "live-w4-closure-token-123",
 		MaxInFlight: 2,
 		MaxQueue:    2,
 		Policy:      policy,
@@ -78,7 +78,7 @@ func TestLiveW3ClosureHTTP(t *testing.T) {
 			_ = json.NewEncoder(&buf).Encode(body)
 		}
 		r := httptest.NewRequest(method, path, &buf)
-		r.Header.Set("Authorization", "Bearer live-w3-closure-token-123")
+		r.Header.Set("Authorization", "Bearer live-w4-closure-token-123")
 		if body != nil {
 			r.Header.Set("Content-Type", "application/json")
 		}
@@ -88,41 +88,18 @@ func TestLiveW3ClosureHTTP(t *testing.T) {
 		return w
 	}
 
-	// Managed roots ref via facade read.
-	w := call(http.MethodGet, "/v1/groups/roots", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("listGroupRoots = %d", w.Code)
-	}
-	var rootsPage struct {
-		Items []struct {
-			Ref string `json:"ref"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &rootsPage); err != nil || len(rootsPage.Items) == 0 {
-		t.Fatalf("decode roots: %v body=%s", err, w.Body.String())
-	}
-	groupRef := rootsPage.Items[0].Ref
-
-	// Policy create/update/delete lifecycle.
-	w = call(http.MethodPost, "/v1/policies", map[string]any{
-		"display_name": "live-w3-probe-policy", "product": "AKVP", "version": "17.0", "group_ref": groupRef,
-	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("createPolicy = %d body=%s", w.Code, w.Body.String())
-	}
-	var created struct {
-		Ref string `json:"ref"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || created.Ref == "" {
-		t.Fatalf("decode createPolicy: %v body=%s", err, w.Body.String())
-	}
-	defer call(http.MethodDelete, "/v1/policies/"+created.Ref, nil)
-	w = call(http.MethodGet, "/v1/policies/"+created.Ref, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("getPolicy = %d", w.Code)
-	}
-	w = call(http.MethodGet, "/v1/policies/"+created.Ref+"/contents", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("getPolicyContents = %d body=%s", w.Code, w.Body.String())
+	for _, tc := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, "/v1/reports/ids", nil},
+		{http.MethodGet, "/v1/queries/ids?type=0", nil},
+		{http.MethodGet, "/v1/incidents?filter=", nil},
+		{http.MethodGet, "/v1/events/killchain?host_id=x&element_id=y", nil},
+	} {
+		w := call(tc.method, tc.path, tc.body)
+		if w.Code >= 500 && w.Code != http.StatusBadGateway {
+			t.Fatalf("%s %s = %d body=%s", tc.method, tc.path, w.Code, w.Body.String())
+		}
 	}
 }

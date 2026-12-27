@@ -17,7 +17,7 @@ import (
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
 )
 
-func TestLiveW1ClosureHTTP(t *testing.T) {
+func TestLiveNetworkRulesHTTP(t *testing.T) {
 	if os.Getenv("KSC_LIVE_TEST") != "1" {
 		t.Skip("set KSC_LIVE_TEST=1")
 	}
