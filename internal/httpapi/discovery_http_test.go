@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
@@ -145,6 +146,9 @@ func TestGroupsClosureHTTPWritesAndPolicy(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("createMoveRule = %d, want 201 body=%s", w.Code, w.Body.String())
 	}
+	if !strings.HasPrefix(w.Header().Get("Location"), "/v1/move-rules/") {
+		t.Fatal("missing move rule location")
+	}
 	w = closureReq(t, rw, http.MethodPost, "/v1/move-rules/preview", map[string]any{"name": "r1", "group_id": 0, "options": 0, "query": "(x=1)"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("previewCreateMoveRule = %d, want 200 body=%s", w.Code, w.Body.String())
@@ -152,6 +156,29 @@ func TestGroupsClosureHTTPWritesAndPolicy(t *testing.T) {
 	ref, err := rw.client.EncodeIntResourceRef(adapter.RefKindMoveRule, 11)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kind adapter.RefKind
+		id   int
+		path string
+	}{
+		{adapter.RefKindMoveRule, 11, "/v1/move-rules/"}, {adapter.RefKindScanRange, 3, "/v1/scan-ranges/"},
+	} {
+		signed, err := rw.client.EncodeIntResourceRef(tc.kind, tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := tc.path + signed.String()
+		got := closureReq(t, rw, http.MethodGet, path, nil)
+		preview := closureReq(t, rw, http.MethodPatch, path+"/preview", map[string]any{"name": "new"})
+		if got.Code != 200 || preview.Code != 200 || got.Header().Get("ETag") == "" || got.Header().Get("ETag") != preview.Header().Get("ETag") {
+			t.Fatalf("%s read %d preview %d: %s", tc.path, got.Code, preview.Code, preview.Body.String())
+		}
+		before := len(peer.Calls())
+		forged := closureReq(t, rw, http.MethodPatch, tc.path+"bad/preview", map[string]any{"name": "new"})
+		if forged.Code != 404 || len(peer.Calls()) != before {
+			t.Fatal("preview exposed an unverified reference")
+		}
 	}
 	w = closureReq(t, rw, http.MethodPatch, "/v1/move-rules/"+ref.String(), map[string]any{"name": "r2"})
 	if w.Code != http.StatusOK {

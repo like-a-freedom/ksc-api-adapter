@@ -3,6 +3,7 @@ package kscapiadapter_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
@@ -93,5 +94,55 @@ func TestCapabilityPolicyValidation(t *testing.T) {
 		AllowOperations:  []string{"*"},
 	}); err == nil {
 		t.Fatal("expected error for bare wildcard allow pattern")
+	}
+}
+
+func TestCapabilityPolicyHonorsDescriptorImpactAndChildOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		allow, deny []string
+		want        bool
+	}{
+		{"broad impact only", nil, nil, false},
+		{"broad group allow", []string{"groups.*"}, nil, false},
+		{"explicit child", []string{"groups.child.*"}, nil, true},
+		{"explicit operation", []string{"groups.update"}, nil, true},
+		{"canonical deny", []string{"groups.child.*"}, []string{"groups.update"}, false},
+		{"child deny", []string{"groups.update"}, []string{"groups.child.*"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: "gen", AllowedImpacts: []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactExecute}, AllowOperations: tc.allow, DenyOperations: tc.deny})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(op adapter.Operation, impact adapter.Impact, want bool) {
+				t.Helper()
+				err := p.Authorize(t.Context(), adapter.Intent{Operation: op, TargetGeneration: "gen", Impact: impact})
+				if (err == nil) != want {
+					t.Errorf("%s %s allowed=%t want %t", op, impact, err == nil, want)
+				}
+			}
+			check(adapter.OpUpdateGroup, adapter.ImpactUpdate, tc.want)
+			check(adapter.OpUpdateGroup, adapter.ImpactRead, false)
+			check("not.registered", adapter.ImpactRead, false)
+			check(adapter.OpUpdateCredPasswords, adapter.ImpactExecute, false)
+			check(adapter.OpSecurityPolicyChangeUserPassword, adapter.ImpactUpdate, false)
+			check(adapter.OpUpdateIncident, adapter.ImpactUpdate, false)
+		})
+	}
+}
+
+func TestCancellationIsNeverReadOnly(t *testing.T) {
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range adapter.AllDescriptors() {
+		if !strings.Contains(strings.ToLower(d.OpenAPIOperationID), "cancel") {
+			continue
+		}
+		if d.Impact == adapter.ImpactRead || policy.Authorize(t.Context(), adapter.Intent{Operation: d.ID, Impact: d.Impact, TargetGeneration: "gen"}) == nil {
+			t.Errorf("%s is available under the default policy", d.ID)
+		}
 	}
 }

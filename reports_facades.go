@@ -9,7 +9,7 @@ import (
 
 func (r *Reports) GetQuery(ctx context.Context, id int) (kscapi.QueryRecord, error) {
 	var out kscapi.QueryRecord
-	err := r.client.runExtOp(ctx, OpGetQuery, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetQuery(ctx, b, id)
 		return rerr
@@ -21,14 +21,14 @@ func (r *Reports) GetQuery(ctx context.Context, id int) (kscapi.QueryRecord, err
 }
 
 func (r *Reports) DeleteQuery(ctx context.Context, id int) error {
-	return r.client.runExtOp(ctx, OpDeleteQuery, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.DeleteQuery(ctx, b, id)
 	})
 }
 
 func (r *Reports) ListTypes(ctx context.Context) ([]kscapi.ReportTypeSummary, error) {
 	var out []kscapi.ReportTypeSummary
-	err := r.client.runExtOp(ctx, OpListReportTypes, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListReportTypes, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListReportTypes(ctx, b)
 		return rerr
@@ -41,7 +41,7 @@ func (r *Reports) ListTypes(ctx context.Context) ([]kscapi.ReportTypeSummary, er
 
 func (r *Reports) List(ctx context.Context) ([]kscapi.ReportSummary, error) {
 	var out []kscapi.ReportSummary
-	err := r.client.runExtOp(ctx, OpListReports, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListReports, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListReports(ctx, b)
 		return rerr
@@ -54,7 +54,7 @@ func (r *Reports) List(ctx context.Context) ([]kscapi.ReportSummary, error) {
 
 func (r *Reports) Get(ctx context.Context, id int) (kscapi.ReportInfo, error) {
 	var out kscapi.ReportInfo
-	err := r.client.runExtOp(ctx, OpGetReport, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReport, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetReportInfo(ctx, b, id)
 		return rerr
@@ -66,14 +66,14 @@ func (r *Reports) Get(ctx context.Context, id int) (kscapi.ReportInfo, error) {
 }
 
 func (r *Reports) Delete(ctx context.Context, id int) error {
-	return r.client.runExtOp(ctx, OpDeleteReport, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteReport, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.DeleteReport(ctx, b, id)
 	})
 }
 
 func (r *Reports) Dashboards(ctx context.Context) (any, error) {
 	var out jsontext.Value
-	err := r.client.runExtOp(ctx, OpListDashboards, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListDashboards, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetAvailableDashboards(ctx, b)
 		return rerr
@@ -86,7 +86,7 @@ func (r *Reports) Dashboards(ctx context.Context) (any, error) {
 
 func (r *Reports) ListQueryIDs(ctx context.Context, qType kscapi.QueryType) ([]int, error) {
 	var out []int
-	err := r.client.runExtOp(ctx, OpListQueryIDs, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListQueryIDs, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListQueryIDs(ctx, b, qType)
 		return rerr
@@ -99,7 +99,7 @@ func (r *Reports) ListQueryIDs(ctx context.Context, qType kscapi.QueryType) ([]i
 
 func (r *Reports) ListQueriesByType(ctx context.Context, qType kscapi.QueryType) ([]kscapi.QueryRecord, error) {
 	var out []kscapi.QueryRecord
-	err := r.client.runExtOp(ctx, OpListQueriesByType, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListQueriesByType, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListQueriesByType(ctx, b, qType)
 		return rerr
@@ -112,7 +112,7 @@ func (r *Reports) ListQueriesByType(ctx context.Context, qType kscapi.QueryType)
 
 func (r *Reports) CreateQuery(ctx context.Context, qType kscapi.QueryType, data map[string]any) (int, error) {
 	var out int
-	err := r.client.runExtOp(ctx, OpCreateQuery, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.AddQuery(ctx, b, qType, data)
 		return rerr
@@ -124,14 +124,14 @@ func (r *Reports) CreateQuery(ctx context.Context, qType kscapi.QueryType, data 
 }
 
 func (r *Reports) UpdateQuery(ctx context.Context, id int, data map[string]any) error {
-	return r.client.runExtOp(ctx, OpUpdateQuery, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.UpdateQuery(ctx, b, id, data)
 	})
 }
 
 func (r *Reports) ExportQuery(ctx context.Context, id int) ([]byte, error) {
 	var out []byte
-	err := r.client.runExtOp(ctx, OpExportQuery, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpExportQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ExportQuery(ctx, b, id)
 		return rerr
@@ -144,7 +144,7 @@ func (r *Reports) ExportQuery(ctx context.Context, id int) ([]byte, error) {
 
 func (r *Reports) ImportQuery(ctx context.Context, requiredType kscapi.QueryType, data []byte) (int, error) {
 	var out int
-	err := r.client.runExtOp(ctx, OpImportQuery, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpImportQuery, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ImportQuery(ctx, b, requiredType, data)
 		return rerr
@@ -157,7 +157,7 @@ func (r *Reports) ImportQuery(ctx context.Context, requiredType kscapi.QueryType
 
 func (r *Reports) TypeDetailedInfo(ctx context.Context, reportTypeID int) (kscapi.ReportTypeDetails, error) {
 	var out kscapi.ReportTypeDetails
-	err := r.client.runExtOp(ctx, OpGetReportTypeInfo, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportTypeInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetReportTypeDetailedInfo(ctx, b, reportTypeID)
 		return rerr
@@ -170,7 +170,7 @@ func (r *Reports) TypeDetailedInfo(ctx context.Context, reportTypeID int) (kscap
 
 func (r *Reports) DefaultInfo(ctx context.Context, reportType int) (kscapi.ReportInfo, error) {
 	var out kscapi.ReportInfo
-	err := r.client.runExtOp(ctx, OpGetDefaultReportInfo, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetDefaultReportInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetDefaultReportInfo(ctx, b, reportType)
 		return rerr
@@ -183,7 +183,7 @@ func (r *Reports) DefaultInfo(ctx context.Context, reportType int) (kscapi.Repor
 
 func (r *Reports) Create(ctx context.Context, info map[string]any) (int, error) {
 	var out int
-	err := r.client.runExtOp(ctx, OpCreateReport, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateReport, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.AddReport(ctx, b, info)
 		return rerr
@@ -195,14 +195,14 @@ func (r *Reports) Create(ctx context.Context, info map[string]any) (int, error) 
 }
 
 func (r *Reports) Update(ctx context.Context, reportID int, info map[string]any) error {
-	return r.client.runExtOp(ctx, OpUpdateReport, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateReport, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.UpdateReport(ctx, b, reportID, info)
 	})
 }
 
 func (r *Reports) ExecuteAsync(ctx context.Context, reportID int, options map[string]any) (string, error) {
 	var out string
-	err := r.client.runExtOp(ctx, OpExecuteReportAsync, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpExecuteReportAsync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ExecuteReportAsync(ctx, b, reportID, options)
 		return rerr
@@ -215,7 +215,7 @@ func (r *Reports) ExecuteAsync(ctx context.Context, reportID int, options map[st
 
 func (r *Reports) AsyncData(ctx context.Context, requestID string, chunkSize int) (kscapi.ReportChunk, error) {
 	var out kscapi.ReportChunk
-	err := r.client.runExtOp(ctx, OpGetReportAsyncData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportAsyncData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ExecuteReportAsyncGetData(ctx, b, requestID, chunkSize)
 		return rerr
@@ -227,14 +227,14 @@ func (r *Reports) AsyncData(ctx context.Context, requestID string, chunkSize int
 }
 
 func (r *Reports) CancelAsync(ctx context.Context, requestID string) error {
-	return r.client.runExtOp(ctx, OpCancelReportAsync, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpCancelReportAsync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.ExecuteReportAsyncCancel(ctx, b, requestID)
 	})
 }
 
 func (r *Reports) CreateChartPNG(ctx context.Context, chartData, options map[string]any) ([]byte, error) {
 	var out []byte
-	err := r.client.runExtOp(ctx, OpCreateReportChartPNG, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateReportChartPNG, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.CreateChartPNG(ctx, b, chartData, options)
 		return rerr
@@ -247,7 +247,7 @@ func (r *Reports) CreateChartPNG(ctx context.Context, chartData, options map[str
 
 func (r *Reports) ListIDs(ctx context.Context) ([]int64, error) {
 	var out []int64
-	err := r.client.runExtOp(ctx, OpListReportIDs, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListReportIDs, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListReportIDs(ctx, b)
 		return rerr
@@ -260,7 +260,7 @@ func (r *Reports) ListIDs(ctx context.Context) ([]int64, error) {
 
 func (r *Reports) CommonData(ctx context.Context, reportID int) (kscapi.ReportSummary, error) {
 	var out kscapi.ReportSummary
-	err := r.client.runExtOp(ctx, OpGetReportCommonData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportCommonData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetReportCommonData(ctx, b, reportID)
 		return rerr
@@ -273,7 +273,7 @@ func (r *Reports) CommonData(ctx context.Context, reportID int) (kscapi.ReportSu
 
 func (r *Reports) ConstantOutput(ctx context.Context, reportType int, target kscapi.ReportXMLTarget) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := r.client.runExtOp(ctx, OpGetReportConstantOutput, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportConstantOutput, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetConstantOutputForReportType(ctx, b, reportType, target)
 		return rerr
@@ -286,7 +286,7 @@ func (r *Reports) ConstantOutput(ctx context.Context, reportType int, target ksc
 
 func (r *Reports) RequestStatisticsData(ctx context.Context, params map[string]any) (string, error) {
 	var out string
-	err := r.client.runExtOp(ctx, OpRequestReportStats, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpRequestReportStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.RequestReportStatisticsData(ctx, b, params)
 		return rerr
@@ -298,14 +298,14 @@ func (r *Reports) RequestStatisticsData(ctx context.Context, params map[string]a
 }
 
 func (r *Reports) CancelStatisticsRequest(ctx context.Context, requestID string) error {
-	return r.client.runExtOp(ctx, OpCancelReportStats, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpCancelReportStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.CancelReportStatisticsRequest(ctx, b, requestID)
 	})
 }
 
 func (r *Reports) StatisticsData(ctx context.Context, requestID string) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := r.client.runExtOp(ctx, OpGetReportStatsData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportStatsData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetReportStatisticsData(ctx, b, requestID)
 		return rerr
@@ -318,7 +318,7 @@ func (r *Reports) StatisticsData(ctx context.Context, requestID string) (map[str
 
 func (r *Reports) CollectStatisticsAsync(ctx context.Context, params map[string]any) (string, error) {
 	var out string
-	err := r.client.runExtOp(ctx, OpCollectReportStatsAsync, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCollectReportStatsAsync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.CollectReportStatisticsAsync(ctx, b, params)
 		return rerr
@@ -331,7 +331,7 @@ func (r *Reports) CollectStatisticsAsync(ctx context.Context, params map[string]
 
 func (r *Reports) CollectStatisticsAsyncGetData(ctx context.Context, requestID string) (map[string]any, error) {
 	var out map[string]jsontext.Value
-	err := r.client.runExtOp(ctx, OpCollectReportStatsGetData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCollectReportStatsGetData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.CollectStatisticsAsyncGetData(ctx, b, requestID)
 		return rerr
@@ -343,14 +343,14 @@ func (r *Reports) CollectStatisticsAsyncGetData(ctx context.Context, requestID s
 }
 
 func (r *Reports) CancelCollectStatistics(ctx context.Context, requestID string) error {
-	return r.client.runExtOp(ctx, OpCancelCollectReportStats, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpCancelCollectReportStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.CollectReportStatisticsAsyncCancel(ctx, b, requestID)
 	})
 }
 
 func (r *Reports) FilterSettings(ctx context.Context, reportID int) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := r.client.runExtOp(ctx, OpGetReportFilterSettings, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetReportFilterSettings, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetReportFilterSettings(ctx, b, reportID)
 		return rerr
@@ -362,13 +362,13 @@ func (r *Reports) FilterSettings(ctx context.Context, reportID int) (map[string]
 }
 
 func (r *Reports) CancelWaitingForSlaves(ctx context.Context, requestID string) error {
-	return r.client.runExtOp(ctx, OpCancelReportWaitSlaves, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpCancelReportWaitSlaves, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.ExecuteReportAsyncCancelWaitingForSlaves(ctx, b, requestID)
 	})
 }
 
 func (r *Reports) ResetStatisticsData(ctx context.Context) error {
-	return r.client.runExtOp(ctx, OpResetReportStats, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpResetReportStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.ResetReportStatisticsData(ctx, b)
 	})
 }

@@ -6,12 +6,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -214,6 +216,138 @@ func startTestService(t *testing.T, path string, logs io.Writer, timeout time.Du
 			}
 		case <-time.After(timeout):
 			t.Fatalf("service did not stop within %s", timeout)
+		}
+	}
+}
+
+func TestServiceEnforcesConfiguredPolicyAndAuditsOnce(t *testing.T) {
+	peer := kscapitest.NewPeer(t)
+	var writes atomic.Int32
+	peer.On(http.MethodPost, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) {
+		switch call.Method {
+		case "/api/v1.0/Session.StartSession":
+			kscapitest.WriteSession(t, w, "policy-test")
+		case "/api/v1.0/Session.EndSession":
+			writeKSCOK(t, w)
+		case "/api/v1.0/UaControl.GetAssignUasAutomatically":
+			write := json.NewEncoder(w).Encode(map[string]bool{"PxgRetVal": writes.Load() == 0})
+			if write != nil {
+				t.Error(write)
+			}
+		case "/api/v1.0/UaControl.SetAssignUasAutomatically":
+			writes.Add(1)
+			writeKSCOK(t, w)
+		default:
+			t.Errorf("unexpected native call %s", call.Method)
+			w.WriteHeader(404)
+		}
+	})
+	dir := t.TempDir()
+	ca, pw, target := filepath.Join(dir, "ca"), filepath.Join(dir, "password"), filepath.Join(dir, "config")
+	if err := os.WriteFile(ca, peer.CertificatePEM(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pw, []byte("synthetic-test-password"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	listen := freeTCPAddress(t)
+	if err := runInit(t.Context(), []string{"--dir", target, "--listen", listen, "--endpoint", peer.Endpoint(), "--account", "lab", "--password-file", pw, "--ca-file", ca}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(target, "config.json")
+	var cfg map[string]any
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if err := json.Unmarshal(read("config.json"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["policy"] = map[string]any{"allow_operations": []string{"update_agents.auto_assign.set"}, "deny_operations": []string{"groups.roots.list"}, "require_if_match_for": []string{"update"}}
+	cfg["audit_log_file"] = "audit.jsonl"
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(read("tls.crt")) {
+		t.Fatal("invalid TLS fixture")
+	}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}, Timeout: 3 * time.Second}
+	defer client.CloseIdleConnections()
+	var logs bytes.Buffer
+	stop := startTestService(t, path, &logs, 5*time.Second)
+	token := strings.TrimSpace(string(read("operator.token")))
+	do := func(method, route, body, tag string, want int) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, "https://"+listen+route, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		if tag != "" {
+			req.Header.Set("If-Match", tag)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, readErr := io.Copy(io.Discard, resp.Body)
+		if err := errors.Join(readErr, resp.Body.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s got %d want %d", method, route, resp.StatusCode, want)
+		}
+		return resp.Header.Get("ETag")
+	}
+	const route = "/v1/update-agents/auto-assign"
+	do("GET", "/v1/groups/roots", "", "", 403)
+	do("PATCH", route, "invalid", "", 428)
+	do("PATCH", route, "invalid", "*", 400)
+	if len(peer.Calls()) != 0 {
+		t.Fatal("rejection made native calls")
+	}
+	tag := do("GET", route, "", "", 200)
+	do("PATCH", route, `{"enabled":false}`, tag, 200)
+	client.CloseIdleConnections()
+	stop()
+	var correlated bool
+	for _, line := range bytes.Split(logs.Bytes(), []byte("\n")) {
+		var entry struct {
+			Operation string `json:"operation"`
+			Status    int    `json:"status"`
+			RPCs      int    `json:"rpc_count"`
+		}
+		if json.Unmarshal(line, &entry) == nil && entry.Operation == "setUpdateAgentsAutoAssign" && entry.Status == 200 && entry.RPCs == 2 {
+			correlated = true
+		}
+	}
+	if !correlated {
+		t.Error("expected both resolution and mutation in the HTTP request trace")
+	}
+	if writes.Load() != 1 {
+		t.Fatalf("writes=%d", writes.Load())
+	}
+	records := bytes.Split(bytes.TrimSpace(read("audit.jsonl")), []byte("\n"))
+	if len(records) != 3 {
+		t.Fatalf("got %d audit records", len(records))
+	}
+	for i, want := range []int{428, 400, 200} {
+		var event struct {
+			Status    int    `json:"http_status"`
+			Operation string `json:"operation_id"`
+		}
+		if err := json.Unmarshal(records[i], &event); err != nil || event.Status != want || event.Operation != "update_agents.auto_assign.set" {
+			t.Fatalf("record %d: %+v err=%v", i, event, err)
 		}
 	}
 }

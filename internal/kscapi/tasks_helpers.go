@@ -151,3 +151,9 @@ func taskOptString(m map[string]jsontext.Value, key string) (string, bool, error
 	}
 	return val, present, nil
 }
+
+// RevisionTaskID identifies the current task behind a historical snapshot.
+func RevisionTaskID(snapshot map[string]jsontext.Value) (string, bool) {
+	id, present, err := taskOptString(snapshot, AttrTaskUniqueID)
+	return id, err == nil && present && id != ""
+}

@@ -127,9 +127,9 @@ func (h *Handler) serveQueryUpdate(w *responseWriter, r *http.Request, requestID
 		return
 	}
 	var body dataBody
-	h.serveWriteBody(w, r, requestID, "updateQuery", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "updateQuery", func() bool {
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Reports().GetQuery(ctx, id) }, func(ctx context.Context) (any, int, error) {
 		if err := h.client.Reports().UpdateQuery(ctx, id, body.Data); err != nil {
 			return nil, 0, err
 		}
@@ -225,9 +225,9 @@ func (h *Handler) serveReportUpdate(w *responseWriter, r *http.Request, requestI
 		return
 	}
 	var body reportBody
-	h.serveWriteBody(w, r, requestID, "updateReport", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "updateReport", func() bool {
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Reports().Get(ctx, id) }, func(ctx context.Context) (any, int, error) {
 		if err := h.client.Reports().Update(ctx, id, body.Info); err != nil {
 			return nil, 0, err
 		}
@@ -294,11 +294,6 @@ func (h *Handler) serveReportChartPNG(w *responseWriter, r *http.Request, reques
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	png, err := h.client.Reports().CreateChartPNG(r.Context(), body.ChartData, body.Options)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)

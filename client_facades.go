@@ -4,8 +4,9 @@ import (
 	"context"
 	jsontext "encoding/json/jsontext"
 	json "encoding/json/v2"
-	"errors"
+
 	kscapi "github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/precondition"
 	telemetry "github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
@@ -18,7 +19,7 @@ func (inv *Inventory) DeviceKeys(ctx context.Context, ref DeviceRef) ([]kscapi.F
 		return nil, err
 	}
 	var out []kscapi.FDEHostDeviceKey
-	err = inv.client.runExtOp(ctx, OpGetDeviceKeys, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err = inv.client.runExtOp(ctx, OpGetDeviceKeys, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetDeviceKeys3(ctx, b, hostName)
 		return rerr
@@ -31,7 +32,7 @@ func (inv *Inventory) DeviceKeys(ctx context.Context, ref DeviceRef) ([]kscapi.F
 
 func (inv *Inventory) RemovedDeviceKeys(ctx context.Context) ([]kscapi.FDERemovedHostDevice, error) {
 	var out []kscapi.FDERemovedHostDevice
-	err := inv.client.runExtOp(ctx, OpListDeviceKeysRemoved, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListDeviceKeysRemoved, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetDevicesInfoForRemovedHosts(ctx, b)
 		return rerr
@@ -44,7 +45,7 @@ func (inv *Inventory) RemovedDeviceKeys(ctx context.Context) ([]kscapi.FDERemove
 
 func (inv *Inventory) HardwareObject(ctx context.Context, objID int) (kscapi.HWInvObject, error) {
 	var out kscapi.HWInvObject
-	err := inv.client.runExtOp(ctx, OpGetHWInvObject, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpGetHWInvObject, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetHWInvObject(ctx, b, objID)
 		return rerr
@@ -80,48 +81,64 @@ type TagItem struct {
 	ByRule    bool   `json:"by_rule,omitempty"`
 }
 
-func (c *Client) runExtOp(ctx context.Context, op Operation, impact Impact, maxBytes int64, fn func(context.Context, *kscapi.Budget, *telemetry.Trace) error) error {
+func (c *Client) runExtOp(ctx context.Context, op Operation, maxBytes int64, fn func(context.Context, *kscapi.Budget, *telemetry.Trace) error) (resultErr error) {
 	if c == nil {
 		return configError("operation requires a configured client", nil)
 	}
+	if ctx == nil {
+		return apiError(ErrInvalidRequest, "context is required", nil)
+	}
+	desc, ok := LookupDescriptor(op)
+	if !ok {
+		return apiError(ErrForbidden, "operation is unavailable", nil)
+	}
+	impact := desc.Impact
+	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
+	var outcome Outcome
+	var guarantee Guarantee
+	if impact != ImpactRead && c.auditSink != nil {
+		defer func() { c.auditWrite(ctx, trace, op, nil, outcome, guarantee, resultErr) }()
+	}
+	if !availableOperation(op) {
+		return apiError(ErrForbidden, "operation is unavailable", nil)
+	}
 	if err := c.authorize(ctx, Intent{Operation: op, Impact: impact, TargetGeneration: c.generation}); err != nil {
 		return err
+	}
+	if c.capabilities.RequiresIfMatch(desc) && !precondition.Matches(ctx, c.capabilities, string(op)) {
+		return apiError(ErrPreconditionRequired, "operation requires a verified If-Match", nil)
 	}
 	opCtx, finish, err := c.begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer finish()
-	opCtx, trace := telemetry.Operation(opCtx)
 	budget := c.budget()
 	if maxBytes > budget.MaxBytes {
 		budget.MaxBytes = maxBytes
 	}
 	err = fn(opCtx, budget, trace)
-	if impact != ImpactRead {
-		outcome := OutcomeSucceeded
-		var code ErrorCode
-		status := 200
-		if err != nil {
-			outcome = OutcomeFailed
-			var aerr *Error
-			if errors.As(err, &aerr) {
-				code = aerr.Code
-			} else {
-				code = ErrUpstreamError
-			}
-			status = 502
+	if err != nil {
+		outcome = OutcomeFailed
+		if impact != ImpactRead && coreWriteUncertain(err) {
+			outcome = OutcomeUnknown
+			return apiError(ErrOutcomeUnknown, "write outcome could not be confirmed", err)
 		}
-		c.emitAudit(opCtx, trace, op, impact, nil, outcome, GuaranteeAccepted, status, code)
+		return err
 	}
-	return err
+	outcome, guarantee = OutcomeSucceeded, GuaranteeAccepted
+	if desc.Duration == DurationKSCTask || desc.Duration == DurationAsyncAction {
+		outcome = OutcomeAccepted
+	}
+	return nil
 }
 
 // --- Tags ---
 
 func (inv *Inventory) Products(ctx context.Context) ([]kscapi.InvProduct, error) {
 	var out []kscapi.InvProduct
-	err := inv.client.runExtOp(ctx, OpListInvProducts, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListInvProducts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ListInvProducts(ctx, b)
 		return rerr
@@ -134,7 +151,7 @@ func (inv *Inventory) Products(ctx context.Context) ([]kscapi.InvProduct, error)
 
 func (inv *Inventory) Patches(ctx context.Context) ([]kscapi.InvPatch, error) {
 	var out []kscapi.InvPatch
-	err := inv.client.runExtOp(ctx, OpListInvPatches, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListInvPatches, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ListInvPatches(ctx, b)
 		return rerr
@@ -147,7 +164,7 @@ func (inv *Inventory) Patches(ctx context.Context) ([]kscapi.InvPatch, error) {
 
 func (inv *Inventory) ObservedApps(ctx context.Context) ([]string, error) {
 	var out []string
-	err := inv.client.runExtOp(ctx, OpListObservedApps, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListObservedApps, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ListObservedApps(ctx, b)
 		return rerr
@@ -162,7 +179,7 @@ func (inv *Inventory) ObservedApps(ctx context.Context) ([]string, error) {
 // KSC Linux 17.0.0.3992 response is ~624 KB (2,363 entries).
 func (inv *Inventory) CompetitorIniFiles(ctx context.Context, filter kscapi.CompetitorIniFilter) ([]kscapi.CompetitorIniFileInfo, error) {
 	var out []kscapi.CompetitorIniFileInfo
-	err := inv.client.runExtOp(ctx, OpListCompetitorInis, ImpactRead, 2<<20, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListCompetitorInis, 2<<20, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ListCompetitorIniFiles(ctx, b, filter)
 		return rerr
@@ -175,7 +192,7 @@ func (inv *Inventory) CompetitorIniFiles(ctx context.Context, filter kscapi.Comp
 
 func (inv *Inventory) HardwareRules(ctx context.Context) (kscapi.HWInvProcessingRules, error) {
 	var out kscapi.HWInvProcessingRules
-	err := inv.client.runExtOp(ctx, OpGetHWInvRules, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpGetHWInvRules, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetHWInvProcessingRules(ctx, b)
 		return rerr
@@ -188,7 +205,7 @@ func (inv *Inventory) HardwareRules(ctx context.Context) (kscapi.HWInvProcessing
 
 func (inv *Inventory) HardwareColumns(ctx context.Context) ([]kscapi.HWInvDynColumn, error) {
 	var out []kscapi.HWInvDynColumn
-	err := inv.client.runExtOp(ctx, OpListHWInvColumns, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpListHWInvColumns, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.EnumHWInvDynColumns(ctx, b)
 		return rerr
@@ -208,7 +225,7 @@ func (inv *Inventory) DeviceProducts(ctx context.Context, ref DeviceRef) ([]ksca
 		return nil, err
 	}
 	var out []kscapi.InvProduct
-	err = inv.client.runExtOp(ctx, OpListDeviceInvProducts, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err = inv.client.runExtOp(ctx, OpListDeviceInvProducts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetHostInvProducts(ctx, b, hostName)
 		return rerr
@@ -228,7 +245,7 @@ func (inv *Inventory) DevicePatches(ctx context.Context, ref DeviceRef) ([]kscap
 		return nil, err
 	}
 	var out []kscapi.InvPatch
-	err = inv.client.runExtOp(ctx, OpListDeviceInvPatches, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err = inv.client.runExtOp(ctx, OpListDeviceInvPatches, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.GetHostInvPatches(ctx, b, hostName)
 		return rerr
@@ -241,7 +258,7 @@ func (inv *Inventory) DevicePatches(ctx context.Context, ref DeviceRef) ([]kscap
 
 func (inv *Inventory) AddHWInvObject(ctx context.Context, params map[string]any) (int, error) {
 	var out int
-	err := inv.client.runExtOp(ctx, OpHWInvStorageAddHWInvObject, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpHWInvStorageAddHWInvObject, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.AddHWInvObject(ctx, b, params)
 		return rerr
@@ -253,32 +270,32 @@ func (inv *Inventory) AddHWInvObject(ctx context.Context, params map[string]any)
 }
 
 func (inv *Inventory) SetHWInvObject(ctx context.Context, params map[string]any) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageSetHWInvObject, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageSetHWInvObject, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetHWInvObject(ctx, b, params)
 	})
 }
 
 func (inv *Inventory) DelHWInvObject(ctx context.Context, objID int) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageDelHWInvObject, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageDelHWInvObject, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.DelHWInvObject(ctx, b, objID)
 	})
 }
 
 func (inv *Inventory) SetHWInvWriteOffFlag(ctx context.Context, objID int, flag bool) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageSetWriteOffFlag, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageSetWriteOffFlag, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetHWInvWriteOffFlag(ctx, b, objID, flag)
 	})
 }
 
 func (inv *Inventory) SetHWInvProcessingRules(ctx context.Context, params map[string]any) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageSetProcessingRules, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageSetProcessingRules, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetHWInvProcessingRules(ctx, b, params)
 	})
 }
 
 func (inv *Inventory) ImportHWInvStorage(ctx context.Context, params map[string]any) (string, error) {
 	var out string
-	err := inv.client.runExtOp(ctx, OpHWInvStorageImportHWInvStorage2, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpHWInvStorageImportHWInvStorage2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ImportHWInvStorage(ctx, b, params)
 		return rerr
@@ -290,56 +307,56 @@ func (inv *Inventory) ImportHWInvStorage(ctx context.Context, params map[string]
 }
 
 func (inv *Inventory) ImportHWInvStorageCancel(ctx context.Context, requestID string) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageImportHWInvStorageCancel, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageImportHWInvStorageCancel, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.ImportHWInvStorageCancel(ctx, b, requestID)
 	})
 }
 
 func (inv *Inventory) DelHWInvObject2(ctx context.Context, objIDs []int) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageDelHWInvObject2, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageDelHWInvObject2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.DelHWInvObject2(ctx, b, objIDs)
 	})
 }
 
 func (inv *Inventory) SetHWInvCorpFlag2(ctx context.Context, objID int, flag bool) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageSetCorpFlag2, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageSetCorpFlag2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetHWInvCorpFlag2(ctx, b, objID, flag)
 	})
 }
 
 func (inv *Inventory) SetHWInvWriteOffFlag2(ctx context.Context, objID int, flag bool) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageSetWriteOffFlag2, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageSetWriteOffFlag2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetHWInvWriteOffFlag2(ctx, b, objID, flag)
 	})
 }
 
 func (inv *Inventory) AddHWInvDynColumn(ctx context.Context, name string) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageAddDynColumn, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageAddDynColumn, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.AddHWInvDynColumn(ctx, b, name)
 	})
 }
 
 func (inv *Inventory) DelHWInvDynColumn(ctx context.Context, columnID string) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageDelDynColumn, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageDelDynColumn, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.DelHWInvDynColumn(ctx, b, columnID)
 	})
 }
 
 func (inv *Inventory) SetObservedApps(ctx context.Context, apps []string) error {
-	return inv.client.runExtOp(ctx, OpInventoryApiSetObservedApps, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpInventoryApiSetObservedApps, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.SetObservedApps(ctx, b, apps)
 	})
 }
 
 func (inv *Inventory) DeleteUninstalledApps(ctx context.Context, apps []string) error {
-	return inv.client.runExtOp(ctx, OpInventoryApiDeleteUninstalledApps, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpInventoryApiDeleteUninstalledApps, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.DeleteUninstalledApps(ctx, b, apps)
 	})
 }
 
 func (inv *Inventory) ExportHWInvStorage2(ctx context.Context, exportType kscapi.HWInvExportType) (string, error) {
 	var out string
-	err := inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorage2, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorage2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ExportHWInvStorage2(ctx, b, exportType)
 		return rerr
@@ -352,7 +369,7 @@ func (inv *Inventory) ExportHWInvStorage2(ctx context.Context, exportType kscapi
 
 func (inv *Inventory) ExportHWInvStorageGetData(ctx context.Context, asyncID string, maxBytes int) (kscapi.HWInvExportChunk, error) {
 	var out kscapi.HWInvExportChunk
-	err := inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorageGetData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorageGetData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = inv.client.native.ExportHWInvStorageGetData(ctx, b, asyncID, maxBytes)
 		return rerr
@@ -364,7 +381,7 @@ func (inv *Inventory) ExportHWInvStorageGetData(ctx context.Context, asyncID str
 }
 
 func (inv *Inventory) ExportHWInvStorageCancel(ctx context.Context, asyncID string) error {
-	return inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorageCancel, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return inv.client.runExtOp(ctx, OpHWInvStorageExportHWInvStorageCancel, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return inv.client.native.ExportHWInvStorageCancel(ctx, b, asyncID)
 	})
 }

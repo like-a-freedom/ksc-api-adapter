@@ -21,7 +21,7 @@ func GroupRemainderDescriptors() []OperationDescriptor {
 		updateDesc(OpHostGroupUpdateHostsMultiple, "updateHostsMultiple", BlastRadiusTarget, "HostGroup.UpdateHostsMultiple"),
 		deleteDesc(OpHostGroupRemoveHost, "removeHost", EvidenceDocumented, "HostGroup.RemoveHost"),
 		readDesc(OpHostGroupFindHostsAsync, "findHostsAsync", "HostGroup.FindHostsAsync"),
-		readDesc(OpHostGroupFindHostsAsyncCancel, "findHostsAsyncCancel", "HostGroup.FindHostsAsyncCancel"),
+		execDesc(OpHostGroupFindHostsAsyncCancel, "findHostsAsyncCancel", DurationBounded, "HostGroup.FindHostsAsyncCancel"),
 		readDesc(OpHostGroupFindHostsAsyncGetAccessor, "findHostsAsyncGetAccessor", "HostGroup.FindHostsAsyncGetAccessor"),
 		execDesc(OpHostGroupZeroVirusCountForGroup, "zeroVirusCountForGroup", DurationBounded, "HostGroup.ZeroVirusCountForGroup"),
 		execDesc(OpHostGroupZeroVirusCountForHosts, "zeroVirusCountForHosts", DurationBounded, "HostGroup.ZeroVirusCountForHosts"),

@@ -204,7 +204,7 @@ func (h *Handler) serveKillChainGet2(w *responseWriter, r *http.Request, request
 func (h *Handler) serveIncidentsFind(w *responseWriter, r *http.Request, requestID string) {
 	filter := r.URL.Query().Get("filter")
 	h.serveSingleRead(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Events().FindIncidents(ctx, filter, nil, nil, 60)
+		return h.client.Events().FindIncidents(ctx, filter, []string{"KLEVP_INCIDENT_ID"}, nil, 60)
 	})
 }
 

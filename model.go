@@ -92,6 +92,7 @@ const (
 
 // Device is a snapshot of a KSC record.
 type Device struct {
+	ETag        string
 	Ref         *DeviceRef
 	Origin      Origin
 	Unresolved  string

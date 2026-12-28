@@ -25,6 +25,7 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 		return page, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	defer func() {
 		if page.Coverage == "" {
 			page.Coverage = CoverageUnknown

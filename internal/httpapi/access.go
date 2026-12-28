@@ -227,7 +227,7 @@ func (h *Handler) serveFindRoles(w *responseWriter, r *http.Request, requestID s
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Access().FindRoles(ctx, body.Filter, body.FieldsToReturn, body.FieldsToOrder, body.MaxLifeTime)
 	})
 }
@@ -260,7 +260,7 @@ func (h *Handler) serveFindTrustees(w *responseWriter, r *http.Request, requestI
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Access().FindTrustees(ctx, body.Filter, body.FieldsToReturn, body.FieldsToOrder, body.MaxLifeTime)
 	})
 }

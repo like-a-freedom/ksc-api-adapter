@@ -670,3 +670,30 @@ func TestSearchDeadlineInterruptsBlockedBodyRead(t *testing.T) {
 		t.Fatalf("HTTP %d, code %q, native calls %d", res.StatusCode, problem.Code, len(peer.Calls()))
 	}
 }
+
+func TestAsyncAdmissionIsIndependentOfOrdinaryRequests(t *testing.T) {
+	client, peer := newHTTPTestClient(t, nil)
+	defer closeHTTPTestClient(t, client)
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: client.TargetGeneration(), AllowOperations: []string{"groups.child.delete"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHandler(HandlerConfig{Client: client, BearerToken: bearerCanary, MaxInFlight: 1, AsyncMaxInFlight: 1, Policy: policy, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/v1/groups/not-a-ref"
+	h.inFlight <- struct{}{}
+	assertProblem(t, perform(h, "DELETE", path, bearerCanary), 404)
+	assertProblem(t, perform(h, "DELETE", path+"/preview", bearerCanary), 503)
+	<-h.inFlight
+	h.asyncInFlight <- struct{}{}
+	assertProblem(t, perform(h, "DELETE", path, bearerCanary), 503)
+	if got := perform(h, "GET", "/v1/devices/fields", bearerCanary); got.Code != 200 {
+		t.Fatalf("ordinary lane blocked: %d", got.Code)
+	}
+	<-h.asyncInFlight
+	if len(peer.Calls()) != 0 {
+		t.Fatal("invalid targets made native calls")
+	}
+}

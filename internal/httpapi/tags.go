@@ -15,11 +15,6 @@ func (h *Handler) serveTagRuleGet(w *responseWriter, r *http.Request, requestID 
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	rule, found, err := h.client.Tags().GetRule(r.Context(), name)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -53,12 +48,7 @@ func (h *Handler) serveTagRuleUpdatePreview(w *responseWriter, r *http.Request, 
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", map[string]any{"name": name}, body, nil, nil, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", map[string]any{"name": name}, body, nil, nil, nil)
 }
 
 func (h *Handler) serveTagRuleExecute(w *responseWriter, r *http.Request, requestID string) {
@@ -184,12 +174,6 @@ func (h *Handler) serveTagsList(w *responseWriter, r *http.Request, requestID st
 
 func (h *Handler) serveTagCreate(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("createTag")
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is not authorized", requestID, "", nil)
-			return
-		}
-	}
 	var body tagValueBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
@@ -200,7 +184,7 @@ func (h *Handler) serveTagCreate(w *responseWriter, r *http.Request, requestID s
 	}
 	executeWritePipeline(w, r, requestID, "", WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := h.client.Tags().Create(ctx, body.Tag); err != nil {
 				return nil, "", "", "", nil, 0, err
@@ -216,22 +200,11 @@ func (h *Handler) serveTagCreatePreview(w *responseWriter, r *http.Request, requ
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", nil, body, nil, nil, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", nil, body, nil, nil, nil)
 }
 
 func (h *Handler) serveTagRename(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("renameTag")
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is not authorized", requestID, "", nil)
-			return
-		}
-	}
 	var body tagRenameBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
@@ -242,7 +215,7 @@ func (h *Handler) serveTagRename(w *responseWriter, r *http.Request, requestID s
 	}
 	executeWritePipeline(w, r, requestID, "", WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := h.client.Tags().Rename(ctx, body.OldTag, body.NewTag); err != nil {
 				return nil, "", "", "", nil, 0, err
@@ -258,22 +231,11 @@ func (h *Handler) serveTagRenamePreview(w *responseWriter, r *http.Request, requ
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", nil, body, nil, nil, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", nil, body, nil, nil, nil)
 }
 
 func (h *Handler) serveTagsDelete(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("deleteTags")
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is not authorized", requestID, "", nil)
-			return
-		}
-	}
 	var body tagsDeleteBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
@@ -285,7 +247,7 @@ func (h *Handler) serveTagsDelete(w *responseWriter, r *http.Request, requestID 
 	executeWritePipeline(w, r, requestID, "", WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
 		IsBulk: true, TargetCount: len(body.Tags),
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := h.client.Tags().Delete(ctx, body.Tags); err != nil {
 				return nil, "", "", "", nil, 0, err
@@ -301,13 +263,8 @@ func (h *Handler) serveTagsDeletePreview(w *responseWriter, r *http.Request, req
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	count := len(body.Tags)
-	h.writePreview(w, requestID, desc, "", nil, body, &count, nil, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", nil, body, &count, nil, nil)
 }
 
 func (h *Handler) serveDeviceTagsGet(w *responseWriter, r *http.Request, requestID string) {
@@ -321,11 +278,6 @@ func (h *Handler) serveDeviceTagsGet(w *responseWriter, r *http.Request, request
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Tags().GetDeviceTags(r.Context(), ref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -345,7 +297,7 @@ func (h *Handler) serveTagRuleDelete(w *responseWriter, r *http.Request, request
 	name, _ := pathRef("/v1/tag-rules/{ref}", r.URL.Path)
 	executeWritePipeline(w, r, requestID, name, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := h.client.Tags().DeleteRule(ctx, name); err != nil {
 				return nil, "", "", "", nil, 0, err
@@ -362,12 +314,7 @@ func (h *Handler) serveTagRuleDeletePreview(w *responseWriter, r *http.Request, 
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Tag rule not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", nil, map[string]any{"name": name}, nil, nil, []string{"delete_is_idempotent_on_missing_rule"})
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", nil, map[string]any{"name": name}, nil, nil, []string{"delete_is_idempotent_on_missing_rule"})
 }
 
 // --- Rules / Networks / AD handlers ---
@@ -427,9 +374,7 @@ func (h *Handler) serveSetTags(w *responseWriter, r *http.Request, requestID str
 
 func (h *Handler) serveSetTagsPreview(w *responseWriter, r *http.Request, requestID string) {
 	var body setListTagsBody
-	h.serveWritePreview(w, r, requestID, "setTags", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "setTags", &body)
 }
 
 func tagsRoutes() []route {

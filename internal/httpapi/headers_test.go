@@ -87,4 +87,9 @@ func TestCheckControlHeaders(t *testing.T) {
 			t.Fatalf("got %v, want 90s", got)
 		}
 	})
+	for _, directive := range []string{"wait=+1", "wait=9223372037", "wait=18446744073709551616"} {
+		if _, err := parsePreferWait([]string{directive}); err == nil {
+			t.Errorf("accepted %s", directive)
+		}
+	}
 }

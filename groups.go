@@ -20,6 +20,7 @@ func (g *Groups) Roots(ctx context.Context) (page RootPage, resultErr error) {
 		return RootPage{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	defer func() {
 		if page.Coverage == "" {
 			page.Coverage = CoverageUnknown

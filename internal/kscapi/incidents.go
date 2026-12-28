@@ -1,11 +1,16 @@
 package kscapi
 
-import "strings"
+import (
+	jsontext "encoding/json/jsontext"
+	"strings"
+)
 
 // IncidentSearchResult holds HostGroup.FindIncidents output.
 type IncidentSearchResult struct {
-	Count    int64
-	Accessor string
+	Count    int64            `json:"count"`
+	Accessor string           `json:"-"`
+	Items    []jsontext.Value `json:"items"`
+	HasMore  bool             `json:"has_more"`
 }
 
 // BuildFindIncidentsRequest constructs HostGroup.FindIncidents.

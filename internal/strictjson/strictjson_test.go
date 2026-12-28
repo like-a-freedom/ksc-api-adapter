@@ -125,3 +125,14 @@ func TestIntegerBoundsAndSafeDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeMapRejectsNestedNullsAndPreservesDestination(t *testing.T) {
+	for _, raw := range []string{"null", "[]", `{"a":null}`, `{"a":[{"b":null}]}`, `{"a":1,"a":2}`, `{} {}`} {
+		t.Run(raw, func(t *testing.T) {
+			got := map[string]any{"original": true}
+			if err := DecodeMap(t.Context(), strings.NewReader(raw), 1024, &got); err == nil || got["original"] != true {
+				t.Fatalf("invalid input accepted or target overwritten: %v", err)
+			}
+		})
+	}
+}

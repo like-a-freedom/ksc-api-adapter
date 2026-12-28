@@ -1,6 +1,6 @@
 # ksc-api-adapter
 
-A community Go library and HTTPS service for reading standalone Kaspersky Security Center Linux 17. This module lives in [KSC in a Box](../README.md). The [lab launcher](../README.md#first-start) builds it by default. Run the standalone commands below from this directory. No release has been published.
+A community Go library and HTTPS service for standalone Kaspersky Security Center Linux 17. The default policy permits reads. See [enabling writes](docs/operations.md#enabling-writes) before granting any write access. This module lives in [KSC in a Box](../README.md). The [lab launcher](../README.md#first-start) builds it by default. Run the standalone commands below from this directory. The table lists the original discovery and device reads. See the [contract review](docs/contract-review.md) for extended operations, live evidence and remaining limits.
 
 | HTTP | Go | Result |
 | --- | --- | --- |
@@ -26,4 +26,4 @@ Follow [local setup](docs/operations.md) for `init`, `serve` and `healthcheck`. 
 
 - [OpenAPI](docs/openapi.yaml) and [Go usage](docs/public-api.md) describe the implemented profile.
 - [KSC 17 lab results](docs/standalone-validation.md#adapter-verification) and [verification commands](docs/quality-and-release.md#evidence-per-change) separate tested configurations from release requirements.
-- The [documentation index](docs/README.md) links to the architecture and longer-term design. Child navigation, richer filters, and MCP remain future work.
+- The [documentation index](docs/README.md) links to the architecture and longer-term design. Richer filters, and MCP remain future work.

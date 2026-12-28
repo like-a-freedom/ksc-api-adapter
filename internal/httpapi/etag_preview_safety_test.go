@@ -15,7 +15,11 @@ import (
 )
 
 func TestPreviewsETagAndOracleSafety(t *testing.T) {
-	var runCalls, setUACalls, delPolicyCalls, delRoleCalls, delRestrCalls atomic.Int32
+	exerciseTaskAndPolicyChecks(t, nil)
+}
+
+func exerciseTaskAndPolicyChecks(t *testing.T, record recordResponse) {
+	var restores, runCalls, setUACalls, delPolicyCalls, delRoleCalls, delRestrCalls atomic.Int32
 	peer := ktest.NewPeer(t)
 	peer.On(http.MethodPost, func(w http.ResponseWriter, _ *http.Request, call ktest.Call) {
 		switch call.Method {
@@ -25,6 +29,11 @@ func TestPreviewsETagAndOracleSafety(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		case "/api/v1.0/Tasks.GetTask":
 			_, _ = w.Write([]byte(`{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-1","DisplayName":"Scan","PRTS_TASK_TYPE_ID":"scan"}}}`))
+		case "/api/v1.0/GroupTaskControlApi.GetTaskByRevision":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-1","DisplayName":"Archived"}}}`)
+		case "/api/v1.0/GroupTaskControlApi.RestoreTaskFromRevision":
+			restores.Add(1)
+			writeHTTPResponse(t, w, `{}`)
 		case "/api/v1.0/Tasks.RunTask":
 			runCalls.Add(1)
 			_, _ = w.Write([]byte(`{}`))
@@ -165,8 +174,27 @@ func TestPreviewsETagAndOracleSafety(t *testing.T) {
 		t.Fatal("runTask must not execute on 412")
 	}
 
+	const snapshot = "/v1/tasks/revisions/5_2"
+	archived := do("GET", snapshot, "", nil)
+	if archived.Code != 200 || archived.Header().Get("ETag") == "" {
+		t.Fatal("missing historical ETag")
+	}
+	if res := do("POST", snapshot+"/restore", "", map[string]string{"If-Match": archived.Header().Get("ETag")}); res.Code != 412 || restores.Load() != 0 {
+		t.Fatalf("restore accepted archived ETag: %d", res.Code)
+	}
+	if res := do("POST", snapshot+"/restore", "", map[string]string{"If-Match": taskETag}); res.Code != 200 || restores.Load() != 1 {
+		t.Fatalf("restore with current ETag: %d", res.Code)
+	}
+
 	// 5. Matching If-Match runs task -> 202 Accepted.
-	if w := do(http.MethodPost, "/v1/tasks/"+taskRef+"/run", "", map[string]string{"If-Match": taskETag}); w.Code != http.StatusAccepted {
+	w := do(http.MethodPost, "/v1/tasks/"+taskRef+"/run", "", map[string]string{"If-Match": taskETag})
+	if w.Header().Get("Location") != "/v1/tasks/"+taskRef+"/stats" || w.Header().Get("Retry-After") != "1" {
+		t.Fatal("missing task status link")
+	}
+	if record != nil {
+		record("POST", "/v1/tasks/{ref}/run", w, "")
+	}
+	if w.Code != http.StatusAccepted {
 		t.Fatalf("valid If-Match runTask = %d, want 202 (%s)", w.Code, w.Body.String())
 	}
 	if runCalls.Load() != 1 {

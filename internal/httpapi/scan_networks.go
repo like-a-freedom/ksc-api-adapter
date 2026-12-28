@@ -26,7 +26,11 @@ func (h *Handler) serveScanRangeCreate(w *responseWriter, r *http.Request, reque
 		if err != nil {
 			return nil, 0, err
 		}
-		payload := map[string]any{"id": res.ID}
+		ref, err := h.client.EncodeIntResourceRef(adapter.RefKindScanRange, int(res.ID))
+		if err != nil {
+			return nil, 0, err
+		}
+		payload := map[string]any{"id": res.ID, "ref": ref.String()}
 		if len(res.InvalidIntervals) > 0 {
 			payload["invalid_intervals"] = res.InvalidIntervals
 		}
@@ -36,70 +40,27 @@ func (h *Handler) serveScanRangeCreate(w *responseWriter, r *http.Request, reque
 
 func (h *Handler) serveScanRangeCreatePreview(w *responseWriter, r *http.Request, requestID string) {
 	var body scanRangeBody
-	h.serveWritePreview(w, r, requestID, "createScanRange", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "createScanRange", &body)
 }
 
 func (h *Handler) serveScanRangeUpdate(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/scan-ranges/{ref}", r.URL.Path)
 	var body scanRangeBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateScanRange")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
-		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
-		VerifyMAC: func(ref string) bool {
-			_, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindScanRange)
-			return ok
-		},
-		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
-			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindScanRange)
-			if !ok {
-				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			cur, err := h.client.Discovery().GetScanRange(ctx, id)
-			if err != nil {
-				return adapter.ETag{}, err
-			}
-			return adapter.NewFingerprintETag(cur)
-		},
-		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
-			id, ok := h.client.VerifyIntResourceRef(raw, adapter.RefKindScanRange)
-			if !ok {
-				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			res, err := h.client.Discovery().UpdateScanRange(ctx, id, body.toInput())
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			payload := map[string]any{"updated": res.Updated}
-			if len(res.InvalidIntervals) > 0 {
-				payload["invalid_intervals"] = res.InvalidIntervals
-			}
-			return payload, "", adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusOK, nil
-		},
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/scan-ranges/{ref}", "updateScanRange", adapter.RefKindScanRange, &body, h.readScanRange, func(ctx context.Context, id int) (any, error) {
+		res, err := h.client.Discovery().UpdateScanRange(ctx, id, body.toInput())
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"updated": res.Updated}
+		if len(res.InvalidIntervals) > 0 {
+			out["invalid_intervals"] = res.InvalidIntervals
+		}
+		return out, nil
 	})
 }
 
 func (h *Handler) serveScanRangeUpdatePreview(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/scan-ranges/{ref}/preview", r.URL.Path)
 	var body scanRangeBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateScanRange")
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", map[string]any{"ref": raw}, body, nil, nil, nil)
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/scan-ranges/{ref}", "updateScanRange", adapter.RefKindScanRange, &body, h.readScanRange, nil)
 }
 
 func (h *Handler) serveScanRangeNotify(w *responseWriter, r *http.Request, requestID string) {
@@ -132,69 +93,20 @@ func (h *Handler) serveNetworkCreate(w *responseWriter, r *http.Request, request
 
 func (h *Handler) serveNetworkCreatePreview(w *responseWriter, r *http.Request, requestID string) {
 	var body nameBody
-	h.serveWritePreview(w, r, requestID, "createNetwork", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "createNetwork", &body)
 }
 
 func (h *Handler) serveNetworkUpdate(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/networks/{ref}", r.URL.Path)
 	var body networkUpdateBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateNetwork")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
-		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
-		VerifyMAC: func(ref string) bool {
-			_, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindNlaNetwork)
-			return ok
-		},
-		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
-			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindNlaNetwork)
-			if !ok {
-				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			net, found, err := h.client.Discovery().GetNetwork(ctx, id)
-			if err != nil {
-				return adapter.ETag{}, err
-			}
-			if !found {
-				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			return adapter.NewFingerprintETag(net)
-		},
-		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
-			id, ok := h.client.VerifyIntResourceRef(raw, adapter.RefKindNlaNetwork)
-			if !ok {
-				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			in := adapter.NetworkInput{ID: id, Name: body.Name, EnableAutoUA: body.EnableAutoUA, Locations: body.Locations}
-			if err := h.client.Discovery().UpdateNetwork(ctx, in); err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return map[string]any{"updated": true}, "", adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusOK, nil
-		},
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/networks/{ref}", "updateNetwork", adapter.RefKindNlaNetwork, &body, h.readNetwork, func(ctx context.Context, id int) (any, error) {
+		in := adapter.NetworkInput{ID: id, Name: body.Name, EnableAutoUA: body.EnableAutoUA, Locations: body.Locations}
+		return map[string]any{"updated": true}, h.client.Discovery().UpdateNetwork(ctx, in)
 	})
 }
 
 func (h *Handler) serveNetworkUpdatePreview(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/networks/{ref}/preview", r.URL.Path)
 	var body networkUpdateBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateNetwork")
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", map[string]any{"ref": raw}, body, nil, nil, nil)
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/networks/{ref}", "updateNetwork", adapter.RefKindNlaNetwork, &body, h.readNetwork, nil)
 }
 
 // --- Subnets ---
@@ -218,9 +130,7 @@ func (h *Handler) serveSubnetCreate(w *responseWriter, r *http.Request, requestI
 
 func (h *Handler) serveSubnetCreatePreview(w *responseWriter, r *http.Request, requestID string) {
 	var body subnetBody
-	h.serveWritePreview(w, r, requestID, "createSubnet", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "createSubnet", &body)
 }
 
 func (h *Handler) serveSubnetUpdate(w *responseWriter, r *http.Request, requestID string) {
@@ -247,9 +157,6 @@ func (h *Handler) serveSubnetDelete(w *responseWriter, r *http.Request, requestI
 		CIDR string `json:"cidr"`
 	}
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("deleteSubnet")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
@@ -260,7 +167,7 @@ func (h *Handler) serveSubnetDelete(w *responseWriter, r *http.Request, requestI
 	}
 	executeWritePipeline(w, r, requestID, body.CIDR, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := h.client.Discovery().DeleteSubnet(ctx, ipLE, maskLE); err != nil {
 				return nil, "", "", "", nil, 0, err
@@ -298,9 +205,6 @@ func (h *Handler) serveAdOUUpdate(w *responseWriter, r *http.Request, requestID 
 	raw, _ := pathRef("/v1/ad/ous/{ref}", r.URL.Path)
 	var body adOUUpdateBody
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateAdOU")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
@@ -310,7 +214,7 @@ func (h *Handler) serveAdOUUpdate(w *responseWriter, r *http.Request, requestID 
 	}
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool {
 			if ref == "0" {
 				return true
@@ -376,10 +280,12 @@ func (h *Handler) serveAdOUDelete(w *responseWriter, r *http.Request, requestID 
 
 // --- Tag rules: get/update/execute/cancel, hosts tags ---
 
+func (h *Handler) readScanRange(ctx context.Context, id int) (any, error) {
+	return h.client.Discovery().GetScanRange(ctx, id)
+}
+
 func (h *Handler) serveScanRangeGet(w *responseWriter, r *http.Request, requestID string) {
-	h.serveReadByIntRef(w, r, requestID, "/v1/scan-ranges/{ref}", adapter.RefKindScanRange, func(ctx context.Context, id int) (any, error) {
-		return h.client.Discovery().GetScanRange(ctx, id)
-	})
+	h.serveReadByIntRefETag(w, r, requestID, "/v1/scan-ranges/{ref}", adapter.RefKindScanRange, h.readScanRange, true)
 }
 
 func (h *Handler) serveScanRangeDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -396,17 +302,19 @@ func (h *Handler) serveNetworksList(w *responseWriter, r *http.Request, requestI
 	})
 }
 
+func (h *Handler) readNetwork(ctx context.Context, id int) (any, error) {
+	net, found, err := h.client.Discovery().GetNetwork(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &adapter.Error{Code: adapter.ErrNotFound, Message: "network not found"}
+	}
+	return net, nil
+}
+
 func (h *Handler) serveNetworkGet(w *responseWriter, r *http.Request, requestID string) {
-	h.serveReadByIntRef(w, r, requestID, "/v1/networks/{ref}", adapter.RefKindNlaNetwork, func(ctx context.Context, id int) (any, error) {
-		net, found, err := h.client.Discovery().GetNetwork(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, &adapter.Error{Code: adapter.ErrNotFound, Message: "network not found"}
-		}
-		return net, nil
-	})
+	h.serveReadByIntRefETag(w, r, requestID, "/v1/networks/{ref}", adapter.RefKindNlaNetwork, h.readNetwork, true)
 }
 
 func (h *Handler) serveNetworkDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -418,9 +326,18 @@ func (h *Handler) serveNetworkDeletePreview(w *responseWriter, r *http.Request, 
 }
 
 func (h *Handler) serveAdOUGet(w *responseWriter, r *http.Request, requestID string) {
-	h.serveReadByIntRef(w, r, requestID, "/v1/ad/ous/{ref}", adapter.RefKindAdOU, func(ctx context.Context, id int) (any, error) {
+	if r.URL.Path == "/v1/ad/ous/0" {
+		ou, err := h.client.Discovery().GetAdOU(r.Context(), 0)
+		if err != nil {
+			h.writeOperationError(w, requestID, err)
+			return
+		}
+		h.writeJSONWithFingerprintETag(w, requestID, http.StatusOK, ou)
+		return
+	}
+	h.serveReadByIntRefETag(w, r, requestID, "/v1/ad/ous/{ref}", adapter.RefKindAdOU, func(ctx context.Context, id int) (any, error) {
 		return h.client.Discovery().GetAdOU(ctx, id)
-	})
+	}, true)
 }
 
 // --- Inventory handlers ---

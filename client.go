@@ -24,6 +24,8 @@ type Config struct {
 	Credentials      CredentialProvider
 	TOTP             func(context.Context) (string, error)
 	Authorize        Authorizer
+	// CapabilityPolicy is enforced in addition to Authorize. Without either, only reads are allowed.
+	CapabilityPolicy *CapabilityPolicy
 	AuditSink        AuditSink
 	AsyncMaxInFlight int
 	Limits           Limits
@@ -36,6 +38,7 @@ type Client struct {
 	key          ReferenceKey
 	limits       Limits
 	policy       Authorizer
+	capabilities *CapabilityPolicy
 	auditSink    AuditSink
 	native       *kscapi.Client
 	gate         chan struct{}
@@ -96,7 +99,7 @@ func NewClient(cfg Config) (*Client, error) {
 		asyncMax = 1
 	}
 	return &Client{
-		generation: cfg.TargetGeneration, key: cfg.ReferenceKey, limits: cfg.Limits, policy: cfg.Authorize, auditSink: cfg.AuditSink,
+		generation: cfg.TargetGeneration, key: cfg.ReferenceKey, limits: cfg.Limits, policy: cfg.Authorize, capabilities: cfg.CapabilityPolicy, auditSink: cfg.AuditSink,
 		native:       native,
 		gate:         make(chan struct{}, 1),
 		asyncGate:    make(chan struct{}, asyncMax),
@@ -112,6 +115,9 @@ func validateConfig(cfg Config) error {
 	}
 	if cfg.VirtualServer != "" {
 		return configError("virtual server selection is not supported", nil)
+	}
+	if cfg.CapabilityPolicy != nil && cfg.CapabilityPolicy.targetGeneration != cfg.TargetGeneration {
+		return configError("capability policy belongs to a different target", nil)
 	}
 	if cfg.ServiceMode && cfg.Authorize == nil {
 		return configError("service mode requires an authorizer", nil)
@@ -141,7 +147,7 @@ func (c *Client) Groups() *Groups { return &Groups{client: c} }
 func (c *Client) Devices() *Devices { return &Devices{client: c} }
 
 // Descriptors returns cloned descriptors for all registered operations.
-func (c *Client) Descriptors() []OperationDescriptor { return BaselineDescriptors() }
+func (c *Client) Descriptors() []OperationDescriptor { return AllDescriptors() }
 
 // TargetGeneration returns the client's fixed target generation identifier.
 func (c *Client) TargetGeneration() string {
@@ -391,10 +397,15 @@ func (c *Client) authorize(ctx context.Context, intent Intent) error {
 	if err := ctx.Err(); err != nil {
 		return contextError(err, "operation stopped before authorization")
 	}
-	if c.policy == nil {
-		return nil
+	var err error
+	if c.capabilities != nil {
+		err = c.capabilities.Authorize(ctx, intent)
+	} else if c.policy == nil && intent.Impact != ImpactRead {
+		err = ErrPolicyDenied
 	}
-	err := c.policy(ctx, intent)
+	if err == nil && c.policy != nil {
+		err = c.policy(ctx, intent)
+	}
 	if cause := ctx.Err(); cause != nil {
 		return contextError(cause, "operation stopped during authorization")
 	}

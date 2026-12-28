@@ -29,17 +29,10 @@ func (h *Handler) serveReadNoBody(w *responseWriter, r *http.Request, requestID 
 }
 
 func (h *Handler) serveReadResult(w *responseWriter, r *http.Request, requestID string, fn func(context.Context) (any, error)) {
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	out, err := fn(r.Context())
-	if err != nil {
-		h.writeOperationError(w, requestID, err)
-		return
-	}
-	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"items": out})
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
+		out, err := fn(ctx)
+		return map[string]any{"items": out}, err
+	})
 }
 
 // decodeOptionalParams reads optional JSON params when a body is present, or
@@ -118,6 +111,10 @@ func (h *Handler) decodeReadInput(w *responseWriter, r *http.Request, requestID 
 			}
 			continue
 		}
+		if len(vals) > 1 && fv.Kind() != reflect.Slice {
+			WriteProblem(w, 422, "invalid_query", "Expected one value for this parameter", requestID, tag, nil)
+			return false
+		}
 		raw := ""
 		if len(vals) > 0 {
 			raw = vals[0]
@@ -129,7 +126,7 @@ func (h *Handler) decodeReadInput(w *responseWriter, r *http.Request, requestID 
 			if raw == "" {
 				continue
 			}
-			n, err := strconv.ParseInt(raw, 10, 64)
+			n, err := strconv.ParseInt(raw, 10, fv.Type().Bits())
 			if err != nil {
 				WriteProblem(w, http.StatusUnprocessableEntity, "invalid_query", "Query parameter must be an integer", requestID, tag, nil)
 				return false
@@ -196,11 +193,6 @@ func (h *Handler) serveReadByIntRefETag(w *responseWriter, r *http.Request, requ
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	out, err := fn(r.Context(), id)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -228,11 +220,15 @@ func enrichWithETag(payload any, etag string) any {
 	if err != nil {
 		return payload
 	}
-	var m map[string]any
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
 		return payload
 	}
-	m["etag"] = etag
+	encoded, err := json.Marshal(etag)
+	if err != nil {
+		return payload
+	}
+	m["etag"] = encoded
 	return m
 }
 
@@ -258,7 +254,7 @@ func (h *Handler) serveDeleteByIntRefWithResolve(w *responseWriter, r *http.Requ
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -304,11 +300,6 @@ func (h *Handler) serveReadByStrRefETag(w *responseWriter, r *http.Request, requ
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	out, err := fn(r.Context(), id)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -326,11 +317,10 @@ func (h *Handler) serveSingleRead(w *responseWriter, r *http.Request, requestID 
 		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_request", "Read request does not accept a body", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
+	h.servePage(w, r, requestID, fn)
+}
+
+func (h *Handler) servePage(w *responseWriter, r *http.Request, requestID string, fn func(context.Context) (any, error)) {
 	out, err := fn(r.Context())
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -351,11 +341,6 @@ func (h *Handler) serveDeleteByIntRefPreviewWithResolve(w *responseWriter, r *ht
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	var (
 		current  any
 		etag     string
@@ -374,4 +359,18 @@ func (h *Handler) serveDeleteByIntRefPreviewWithResolve(w *responseWriter, r *ht
 	}
 	count := 1
 	h.writePreviewCtx(r.Context(), w, requestID, desc, etag, current, map[string]any{"ref": raw, "action": "delete"}, &count, risks, unknowns)
+}
+
+// Keep the existing items envelope and use the same resource for GET and write validation.
+func (h *Handler) serveVersionedRead(w *responseWriter, r *http.Request, requestID string, get func(context.Context) (any, error)) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		WriteProblem(w, 422, "invalid_request", "Read request does not accept a body", requestID, "", nil)
+		return
+	}
+	current, tag, err := resolveETagFrom(get)(r.Context())
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	h.writeJSONWithETag(w, 200, tag.HeaderValue(), map[string]any{"items": current, "etag": tag.HeaderValue()})
 }

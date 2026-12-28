@@ -6,7 +6,7 @@
 
 Search accepts group references and issues device references. Direct lookup accepts a device reference and rechecks identity and scope.
 
-A device reference addresses a KSC record within one configured Administration Server and virtual-server context. It makes no claim about the physical machine. A root reference addresses a role in that same context. The baseline has two root roles. Child references require the release gate below.
+A device reference addresses a KSC record within one configured Administration Server and virtual-server context. It makes no claim about the physical machine. A root reference addresses a role in that same context. The baseline has two root roles. The extended group API uses signed numeric child IDs. Child writes require an [explicit grant](operations.md#enabling-writes) because reuse of IDs across restores remains unverified. The gate below describes the stronger identity requirement for unrestricted use.
 
 | Resource | Selector | Resolution on a fresh instance |
 | --- | --- | --- |

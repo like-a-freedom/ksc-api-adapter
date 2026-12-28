@@ -18,25 +18,21 @@ type moveDevicesBody struct {
 
 func (h *Handler) serveDevicesMove(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("moveDevices")
-	if !h.precheckWrite(w, r, requestID, desc, true) {
-		return
-	}
 	var body moveDevicesBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	if strings.TrimSpace(body.TargetGroupRef) == "" || len(body.DeviceRefs) == 0 || len(body.DeviceRefs) > 100 {
-		WriteProblem(w, http.StatusBadRequest, string(adapter.ErrInvalidRequest), "target_group_ref and 1..100 device_refs are required", requestID, "", nil)
+	if !h.validateMove(w, requestID, desc, body, true) {
 		return
 	}
 	executeWritePipeline(w, r, requestID, body.TargetGroupRef, WritePipelineConfig{
 		TargetGeneration:   h.client.TargetGeneration(),
 		KSCAccount:         h.kscAccount,
 		IsBulk:             true,
-		TargetCount:        len(body.DeviceRefs),
+		TargetRefs:         body.DeviceRefs,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -73,10 +69,7 @@ func (h *Handler) serveDevicesMove(w *responseWriter, r *http.Request, requestID
 				DeviceRefs:     drefs,
 				ExpectedETags:  body.ExpectedETags,
 			})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, "", out.Outcome, out.Guarantee, nil, http.StatusOK, nil
+			return out, "", out.Outcome, out.Guarantee, nil, http.StatusOK, err
 		},
 	})
 }
@@ -87,17 +80,64 @@ func (h *Handler) serveDevicesMovePreview(w *responseWriter, r *http.Request, re
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	if _, ok := h.client.VerifyGroupRef(body.TargetGroupRef); !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Target group not found", requestID, "", nil)
+	if !h.validateMove(w, requestID, desc, body, false) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
+	group, ok := h.client.VerifyGroupRef(body.TargetGroupRef)
 	if !ok {
+		h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrNotFound})
 		return
 	}
-	defer release()
-	count := len(body.DeviceRefs)
-	h.writePreview(w, requestID, desc, "", nil, body, &count, nil, []string{"bulk_move_not_live_verified_without_agent"})
+	devices := make([]adapter.DeviceRef, len(body.DeviceRefs))
+	for i, raw := range body.DeviceRefs {
+		ref, ok := h.client.VerifyDeviceRef(raw)
+		if !ok {
+			h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrNotFound})
+			return
+		}
+		devices[i] = ref
+	}
+	if _, err := h.client.Groups().Get(r.Context(), group); err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	tags := make(map[string]string, len(devices))
+	for _, ref := range devices {
+		tag, err := h.client.Devices().Fingerprint(r.Context(), ref)
+		if err != nil {
+			h.writeOperationError(w, requestID, err)
+			return
+		}
+		tags[ref.String()] = tag.HeaderValue()
+	}
+	count := len(devices)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", map[string]any{"expected_etags": tags}, body, &count, nil, nil)
+}
+
+func (h *Handler) validateMove(w *responseWriter, requestID string, desc adapter.OperationDescriptor, body moveDevicesBody, execute bool) bool {
+	reject := func(code adapter.ErrorCode) bool {
+		h.writeOperationError(w, requestID, &adapter.Error{Code: code})
+		return false
+	}
+	if strings.TrimSpace(body.TargetGroupRef) == "" || len(body.DeviceRefs) == 0 || len(body.DeviceRefs) > desc.MaxTargets {
+		return reject(adapter.ErrInvalidRequest)
+	}
+	seen := make(map[string]bool, len(body.DeviceRefs))
+	for _, ref := range body.DeviceRefs {
+		if seen[ref] {
+			return reject(adapter.ErrInvalidRequest)
+		}
+		seen[ref] = true
+		if execute && h.policy.RequiresIfMatch(desc) && body.ExpectedETags[ref] == "" {
+			return reject(adapter.ErrPreconditionRequired)
+		}
+	}
+	for ref, tag := range body.ExpectedETags {
+		if _, err := adapter.ParseStrongETag(tag); err != nil || !seen[ref] {
+			return reject(adapter.ErrInvalidRequest)
+		}
+	}
+	return true
 }
 
 type updateDeviceBody struct {
@@ -106,9 +146,6 @@ type updateDeviceBody struct {
 
 func (h *Handler) serveDeviceUpdate(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateDevice")
-	if !h.precheckWrite(w, r, requestID, desc, false) {
-		return
-	}
 	rawRef, ok := pathRef("/v1/devices/{ref}", r.URL.Path)
 	if !ok {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
@@ -123,7 +160,7 @@ func (h *Handler) serveDeviceUpdate(w *responseWriter, r *http.Request, requestI
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -141,10 +178,7 @@ func (h *Handler) serveDeviceUpdate(w *responseWriter, r *http.Request, requestI
 			parsed, _ := h.client.VerifyDeviceRef(rawRef)
 			ifMatch, _ := adapter.ParseStrongETag(r.Header.Get("If-Match"))
 			out, err := h.client.Devices().Update(ctx, parsed, adapter.DeviceUpdateInput{DisplayName: body.DisplayName}, adapter.WriteOptions{IfMatch: ifMatch})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
 }
@@ -160,12 +194,7 @@ func (h *Handler) serveDeviceUpdatePreview(w *responseWriter, r *http.Request, r
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	if _, ok := h.client.VerifyDeviceRef(rawRef); !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
-		return
-	}
-	one := 1
-	h.writePreview(w, requestID, desc, "", nil, body, &one, nil, []string{"device_update_not_live_verified_without_agent"})
+	h.previewDevice(w, r, requestID, rawRef, desc, body, nil)
 }
 
 func (h *Handler) serveDeviceDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -180,7 +209,7 @@ func (h *Handler) serveDeviceDelete(w *responseWriter, r *http.Request, requestI
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -198,10 +227,7 @@ func (h *Handler) serveDeviceDelete(w *responseWriter, r *http.Request, requestI
 			parsed, _ := h.client.VerifyDeviceRef(rawRef)
 			ifMatch, _ := adapter.ParseStrongETag(r.Header.Get("If-Match"))
 			out, err := h.client.Devices().Delete(ctx, parsed, adapter.WriteOptions{IfMatch: ifMatch})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
 }
@@ -213,12 +239,7 @@ func (h *Handler) serveDeviceDeletePreview(w *responseWriter, r *http.Request, r
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	if _, ok := h.client.VerifyDeviceRef(rawRef); !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
-		return
-	}
-	one := 1
-	h.writePreview(w, requestID, desc, "", nil, nil, &one, []adapter.RiskItem{{Code: "unassigned_only", Message: "Only devices in Unassigned group can be deleted"}}, nil)
+	h.previewDevice(w, r, requestID, rawRef, desc, map[string]string{"action": "delete"}, []adapter.RiskItem{{Code: "unassigned_only", Message: "Only devices in Unassigned can be deleted"}})
 }
 
 func (h *Handler) serveDeviceWOL(w *responseWriter, r *http.Request, requestID string) {
@@ -233,7 +254,7 @@ func (h *Handler) serveDeviceWOL(w *responseWriter, r *http.Request, requestID s
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -253,10 +274,7 @@ func (h *Handler) serveDeviceWOL(w *responseWriter, r *http.Request, requestID s
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			parsed, _ := h.client.VerifyDeviceRef(rawRef)
 			out, err := h.client.Devices().SendWOL(ctx, parsed)
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusAccepted, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
 }
@@ -268,10 +286,20 @@ func (h *Handler) serveDeviceWOLPreview(w *responseWriter, r *http.Request, requ
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	if _, ok := h.client.VerifyDeviceRef(rawRef); !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+	h.previewDevice(w, r, requestID, rawRef, desc, map[string]string{"action": "send_wol"}, nil)
+}
+
+func (h *Handler) previewDevice(w *responseWriter, r *http.Request, requestID, raw string, desc adapter.OperationDescriptor, proposed any, risks []adapter.RiskItem) {
+	ref, ok := h.client.VerifyDeviceRef(raw)
+	if !ok {
+		h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrNotFound})
+		return
+	}
+	current, err := h.client.Devices().Get(r.Context(), ref, []adapter.DeviceField{adapter.DisplayName})
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
 		return
 	}
 	one := 1
-	h.writePreview(w, requestID, desc, "", nil, nil, &one, nil, []string{"wol_not_live_verified_without_agent"})
+	h.writePreviewCtx(r.Context(), w, requestID, desc, current.ETag, renderDevice(current), proposed, &one, risks, nil)
 }

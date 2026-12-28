@@ -41,12 +41,12 @@ type FileSink struct {
 
 // OpenFileSink opens or creates path with mode 0600, refusing symlinks and
 // existing files accessible by group or others. It checks writability on open.
-func OpenFileSink(path string) (*FileSink, error) {
+func OpenFileSink(path string, inputs ...string) (*FileSink, error) {
 	if path == "" {
 		return nil, errors.New("audit: file path is required")
 	}
 	clean := filepath.Clean(path)
-	file, err := os.OpenFile(clean, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
+	file, err := os.OpenFile(clean, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("audit: open sink: %w", err)
 	}
@@ -62,6 +62,16 @@ func OpenFileSink(path string) (*FileSink, error) {
 	if info.Mode().Perm()&0o077 != 0 {
 		_ = file.Close()
 		return nil, errors.New("audit: sink file must not be accessible by group or others")
+	}
+	// Compare open file identities, so a hard link cannot alias a credential.
+	for _, input := range inputs {
+		if input == "" {
+			continue
+		}
+		other, statErr := os.Stat(input)
+		if statErr != nil || os.SameFile(info, other) {
+			return nil, errors.Join(errors.New("audit: sink must be separate from service inputs"), statErr, file.Close())
+		}
 	}
 	return &FileSink{file: file}, nil
 }

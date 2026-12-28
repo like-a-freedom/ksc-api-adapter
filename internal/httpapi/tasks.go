@@ -66,11 +66,6 @@ func (h *Handler) serveTaskHistory(w *responseWriter, r *http.Request, requestID
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	it, err := h.client.Tasks().HistoryIterator(r.Context(), adapter.TaskHistoryRequest{TaskID: id})
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -112,15 +107,12 @@ func (h *Handler) serveTaskUpdate(w *responseWriter, r *http.Request, requestID 
 	raw, _ := pathRef("/v1/tasks/{ref}", r.URL.Path)
 	var body dataBody
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateTask")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool {
 			_, ok := h.client.VerifyResourceRef(ref, adapter.RefKindTask)
 			return ok
@@ -171,11 +163,6 @@ func (h *Handler) serveTaskResolve(w *responseWriter, r *http.Request, requestID
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	id, err := h.client.Tasks().ResolveID(r.Context(), body.PrtsTaskID)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -234,7 +221,7 @@ func (h *Handler) serveTaskByRevision(w *responseWriter, r *http.Request, reques
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.serveVersionedRead(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Tasks().GetByRevision(ctx, objID, rev)
 	})
 }
@@ -246,7 +233,7 @@ func (h *Handler) serveTaskRestoreRevision(w *responseWriter, r *http.Request, r
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	h.serveWriteBody(w, r, requestID, "restoreTaskFromRevision", func() bool { return true }, func(ctx context.Context) (any, int, error) {
+	h.serveResolvedWriteBody(w, r, requestID, "restoreTaskFromRevision", func() bool { return true }, func(ctx context.Context) (any, error) { return h.client.Tasks().RestoreTarget(ctx, objID, rev) }, func(ctx context.Context) (any, int, error) {
 		if err := h.client.Tasks().RestoreFromRevision(ctx, objID, rev); err != nil {
 			return nil, 0, err
 		}
@@ -448,7 +435,7 @@ func (h *Handler) serveHostTaskDataGet(w *responseWriter, r *http.Request, reque
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.serveVersionedRead(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Tasks().GetHostTaskData(ctx, srv, task)
 	})
 }
@@ -474,9 +461,9 @@ func (h *Handler) serveHostTaskUpdate(w *responseWriter, r *http.Request, reques
 		return
 	}
 	var body dataBody
-	h.serveWriteBody(w, r, requestID, "updateHostTask", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "updateHostTask", func() bool {
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Tasks().GetHostTaskData(ctx, srv, task) }, func(ctx context.Context) (any, int, error) {
 		if err := h.client.Tasks().UpdateHostTask(ctx, srv, task, body.Data); err != nil {
 			return nil, 0, err
 		}

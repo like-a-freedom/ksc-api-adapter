@@ -9,9 +9,13 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
 	"time"
+
+	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
 // ActionOutcome describes the terminal result of a connection-bound KSC action.
@@ -46,9 +50,12 @@ type AsyncActionRunner struct {
 	httpClient     *http.Client
 	cleanupTimeout time.Duration
 	maxResponse    int64
+	budget         *Budget
+	traceID        [16]byte
 
-	mu      sync.Mutex
-	retired bool
+	mu         sync.Mutex
+	retired    bool
+	connection net.Conn
 }
 
 // NewAsyncActionRunner creates an isolated single-connection runner.
@@ -83,12 +90,20 @@ func NewAsyncActionRunner(cfg AsyncActionConfig) *AsyncActionRunner {
 			},
 		}
 	}
-	return &AsyncActionRunner{
+	clientCopy := *client
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	runner := &AsyncActionRunner{
 		endpoint:       cfg.Endpoint,
-		httpClient:     client,
+		httpClient:     &clientCopy,
 		cleanupTimeout: cleanup,
 		maxResponse:    maxResp,
 	}
+	next := clientCopy.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	clientCopy.Transport = &actionTransport{runner: runner, next: next}
+	return runner
 }
 
 // Retired reports whether the dedicated connection was retired after uncertainty.
@@ -103,9 +118,7 @@ func (r *AsyncActionRunner) Close() {
 	r.mu.Lock()
 	r.retired = true
 	r.mu.Unlock()
-	if tr, ok := r.httpClient.Transport.(*http.Transport); ok {
-		tr.CloseIdleConnections()
-	}
+	r.httpClient.CloseIdleConnections()
 }
 
 // Poll repeatedly checks wstrActionGuid on the originating connection, honoring
@@ -133,27 +146,54 @@ func (r *AsyncActionRunner) Poll(ctx context.Context, sessionID, actionGUID stri
 			r.Close()
 			return ActionResult{Outcome: ActionUnknown}, err
 		}
+		requestID, err := makeRequestID(r.traceID)
+		if err != nil {
+			r.Close()
+			return ActionResult{Outcome: ActionUnknown}, err
+		}
+		req.Header.Set("X-KSC-RequestId", requestID)
+		if r.budget != nil {
+			if err := r.budget.acquireRPC(false); err != nil {
+				r.Close()
+				return ActionResult{Outcome: ActionUnknown}, err
+			}
+		}
 		req.ContentLength = int64(len(body))
 		req.GetBody = nil
 		req.Header.Set("Content-Type", "application/json")
 		if sessionID != "" {
 			req.Header.Set("X-KSC-Session", sessionID)
 		}
+		started := time.Now()
 		resp, err := r.httpClient.Do(req)
 		if err != nil {
+			recordPoll(ctx, requestID, 0, started, err)
 			if ctx.Err() != nil {
 				return r.handleCancel(ctx, cancelFn)
 			}
 			r.Close()
 			return ActionResult{Outcome: ActionUnknown}, err
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, r.maxResponse+1))
-		_ = resp.Body.Close()
-		if readErr != nil || int64(len(raw)) > r.maxResponse {
+		var raw []byte
+		var readErr error
+		if r.budget != nil {
+			raw, readErr = r.readPollBody(ctx, resp)
+		} else {
+			raw, readErr = io.ReadAll(io.LimitReader(resp.Body, r.maxResponse+1))
+		}
+		closeErr := resp.Body.Close()
+		if readErr != nil || closeErr != nil {
+			recordPoll(ctx, requestID, resp.StatusCode, started, errors.Join(readErr, closeErr))
+			r.Close()
+			return ActionResult{Outcome: ActionUnknown}, errors.Join(readErr, closeErr)
+		}
+		if int64(len(raw)) > r.maxResponse {
+			recordPoll(ctx, requestID, resp.StatusCode, started, ErrResponseTooLarge)
 			r.Close()
 			return ActionResult{Outcome: ActionUnknown}, ErrResponseTooLarge
 		}
 		if resp.StatusCode != http.StatusOK {
+			recordPoll(ctx, requestID, resp.StatusCode, started, ErrUnexpectedStatus)
 			r.Close()
 			return ActionResult{Outcome: ActionUnknown}, ErrUnexpectedStatus
 		}
@@ -166,10 +206,12 @@ func (r *AsyncActionRunner) Poll(ctx context.Context, sessionID, actionGUID stri
 			StateData      jsontext.Value `json:"pStateData"`
 		}
 		if err := json.Unmarshal(raw, &state); err != nil {
+			recordPoll(ctx, requestID, resp.StatusCode, started, ErrMalformedResponse)
 			r.Close()
 			return ActionResult{Outcome: ActionUnknown}, ErrMalformedResponse
 		}
 		if state.Error != nil {
+			recordPoll(ctx, requestID, resp.StatusCode, started, &TransportError{Method: MethodCheckActionState, Phase: "poll_action", HTTPStatus: resp.StatusCode, PxgError: state.Error, ReplayUnsafe: true})
 			// KLSTD 1195 represents temporary unavailability (polling too soon).
 			if state.Error.Module == "KLSTD" && state.Error.Code == 1195 {
 				if err := waitDelay(ctx, defaultDelay); err != nil {
@@ -187,6 +229,7 @@ func (r *AsyncActionRunner) Poll(ctx context.Context, sessionID, actionGUID stri
 				ReplayUnsafe: true,
 			}
 		}
+		recordPoll(ctx, requestID, resp.StatusCode, started, nil)
 		if state.Finalized {
 			if state.SucceededFinal {
 				return ActionResult{Outcome: ActionSucceeded, StateData: state.StateData}, nil
@@ -232,4 +275,72 @@ func waitDelay(ctx context.Context, d time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// actionTransport rejects a replacement socket before any action request can
+// reach it. A one-connection pool alone does not preserve connection identity.
+type actionTransport struct {
+	runner *AsyncActionRunner
+	next   http.RoundTripper
+}
+
+var _ http.RoundTripper = (*actionTransport)(nil)
+var errActionConnectionLost = errors.New("kscapi: originating action connection lost")
+
+func (t *actionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.runner.Retired() {
+		return nil, errActionConnectionLost
+	}
+	var connectionErr error
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		t.runner.mu.Lock()
+		defer t.runner.mu.Unlock()
+		if !t.runner.retired && t.runner.connection == nil {
+			t.runner.connection = info.Conn
+		}
+		if t.runner.retired || t.runner.connection != info.Conn {
+			t.runner.retired = true
+			connectionErr = errors.Join(errActionConnectionLost, info.Conn.Close())
+		}
+	}}
+	resp, err := t.next.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	if connectionErr != nil {
+		return nil, errors.Join(err, connectionErr)
+	}
+	return resp, err
+}
+
+func (t *actionTransport) CloseIdleConnections() {
+	if closer, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+func recordPoll(ctx context.Context, requestID string, status int, started time.Time, err error) {
+	if trace := telemetry.From(ctx); trace != nil {
+		rpc := rpcRequest{method: MethodCheckActionState, phase: "poll_action", replayUnsafe: true}
+		trace.Record(ctx, rpc.attempt(requestID, status, time.Since(started), err))
+	}
+}
+
+func (r *AsyncActionRunner) readPollBody(ctx context.Context, resp *http.Response) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	remaining, err := r.budget.remainingBytes(false)
+	if err != nil {
+		return nil, err
+	}
+	limit := min(remaining, r.maxResponse)
+	if resp.ContentLength > limit {
+		return nil, ErrResponseTooLarge
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err := r.budget.consumeBytes(min(int64(len(raw)), limit), false); err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, ErrResponseTooLarge
+	}
+	return raw, readErr
 }

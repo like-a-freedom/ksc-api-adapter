@@ -11,37 +11,25 @@ type methodPolicy struct {
 	allowNull    bool // passes envelope to rpc.decode even when PxgRetVal is empty or null
 }
 
-var (
-	methodRegistryMu sync.RWMutex
-	methodRegistry   = map[string]methodPolicy{}
-)
-
-func init() {
-	registerMethodPolicies(baseMethodPolicies())
-	registerMethodPolicies(groupsMethodPolicies())
-	registerMethodPolicies(taskMethodPolicies())
-	registerMethodPolicies(policyMethodPolicies())
-	registerMethodPolicies(eventMethodPolicies())
-	registerMethodPolicies(deliveryMethodPolicies())
-	registerMethodPolicies(accessTopologyMethodPolicies())
-	registerMethodPolicies(serverMethodPolicies())
-	registerMethodPolicies(groupsMethodPoliciesRemainder())
-}
-
-// registerMethodPolicies inserts method policies into the transport allowlist.
-// Duplicate registrations with identical policies are ignored.
-func registerMethodPolicies(policies map[string]methodPolicy) {
-	methodRegistryMu.Lock()
-	defer methodRegistryMu.Unlock()
-	for method, policy := range policies {
-		methodRegistry[method] = policy
+// Build the transport allowlist once. A duplicate with different replay or
+// decoding semantics is a programming error, independent of registration order.
+var methodRegistry = sync.OnceValue(func() map[string]methodPolicy {
+	registry := make(map[string]methodPolicy)
+	for _, domain := range []func() map[string]methodPolicy{
+		baseMethodPolicies, groupsMethodPolicies, taskMethodPolicies, policyMethodPolicies, eventMethodPolicies, deliveryMethodPolicies, accessTopologyMethodPolicies, serverMethodPolicies, groupsMethodPoliciesRemainder,
+	} {
+		for method, policy := range domain() {
+			if prior, ok := registry[method]; ok && prior != policy {
+				panic("conflicting KSC method policies for " + method)
+			}
+			registry[method] = policy
+		}
 	}
-}
+	return registry
+})
 
 func lookupMethodPolicy(method string) (methodPolicy, bool) {
-	methodRegistryMu.RLock()
-	defer methodRegistryMu.RUnlock()
-	p, ok := methodRegistry[method]
+	p, ok := methodRegistry()[method]
 	return p, ok
 }
 
@@ -64,4 +52,11 @@ func baseMethodPolicies() map[string]methodPolicy {
 		MethodUpdateHost:       {replayUnsafe: true, ackOnly: true},
 		MethodSendWolSignal:    {replayUnsafe: true, ackOnly: true},
 	}
+}
+
+// SupportsMutation reports whether a descriptor's primary method is registered
+// and disallows automatic replay after a session or transport failure.
+func SupportsMutation(qualifiedName string) bool {
+	policy, ok := lookupMethodPolicy("/api/v1.0/" + qualifiedName)
+	return ok && policy.replayUnsafe
 }

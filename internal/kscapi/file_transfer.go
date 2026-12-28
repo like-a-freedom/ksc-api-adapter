@@ -55,6 +55,9 @@ func UploadChunked(ctx context.Context, cfg UploadConfig) (res UploadResult, ret
 	if cfg.ContentLength < 0 || (cfg.MaxUploadBytes > 0 && cfg.ContentLength > cfg.MaxUploadBytes) {
 		return UploadResult{}, ErrResponseTooLarge
 	}
+	client := *cfg.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	cfg.HTTPClient = &client
 	chunkSize := cfg.ChunkSize
 	if chunkSize <= 0 || chunkSize > maxUploadChunkSize {
 		chunkSize = defaultUploadChunkSize
@@ -147,8 +150,11 @@ func sendChunkWith413Retry(ctx context.Context, cfg UploadConfig, expectedHash s
 		if err != nil {
 			return err
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
+		_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		closeErr := resp.Body.Close()
+		if err := errors.Join(readErr, closeErr); err != nil {
+			return fmt.Errorf("kscapi: read upload response: %w", err)
+		}
 
 		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusOK {
 			pos += len(part)

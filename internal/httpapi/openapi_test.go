@@ -24,6 +24,7 @@ import (
 // schema validator. The shipped adapter has no validator dependency.
 func TestOpenAPIContract(t *testing.T) {
 	type example struct {
+		Method  string
 		Path    string
 		Status  int
 		Headers http.Header
@@ -32,24 +33,38 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	var suite struct {
 		Operations map[string]string
+		Writes     map[string]bool
 		Examples   []example
 	}
 	suite.Operations = make(map[string]string)
+	suite.Writes = make(map[string]bool)
 	for _, r := range businessRoutes() {
 		key := r.method + " " + r.path
 		if _, ok := suite.Operations[key]; ok || r.serve == nil {
 			t.Fatalf("invalid route %s", key)
 		}
 		suite.Operations[key] = r.operationID
+		if d, preview, ok := routeDescriptor(r); ok && !preview && d.Impact != adapter.ImpactRead {
+			suite.Writes[key] = d.Precondition != adapter.PreconditionNone
+		}
 	}
+	record := func(method, path string, resp *httptest.ResponseRecorder, request string) {
+		suite.Examples = append(suite.Examples, example{
+			Method: method, Path: path, Status: resp.Code, Headers: resp.Header(), Body: resp.Body.Bytes(), Request: json.RawMessage(request),
+		})
+	}
+	t.Run("group writes", func(t *testing.T) { exerciseGroupCRUD(t, record) })
+	t.Run("task run", func(t *testing.T) { exerciseTaskAndPolicyChecks(t, record) })
 	add := func(t *testing.T, path string, want int, resp *httptest.ResponseRecorder, request string) {
 		t.Helper()
 		if resp.Code != want {
 			t.Fatalf("%s: HTTP %d want %d", path, resp.Code, want)
 		}
-		suite.Examples = append(suite.Examples, example{
-			Path: path, Status: resp.Code, Headers: resp.Header(), Body: resp.Body.Bytes(), Request: json.RawMessage(request),
-		})
+		method := http.MethodGet
+		if path == "/v1/devices/search" {
+			method = http.MethodPost
+		}
+		record(method, path, resp, request)
 	}
 	const (
 		fields = "/v1/devices/fields"

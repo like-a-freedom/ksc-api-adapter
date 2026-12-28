@@ -9,7 +9,7 @@ import (
 
 func (g *Groups) GroupIdSuper(ctx context.Context) (int, error) {
 	var out int
-	err := g.client.runExtOp(ctx, OpHostGroupGroupIdSuper, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGroupIdSuper, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GroupIdSuper(ctx, b)
 		return rerr
@@ -22,7 +22,7 @@ func (g *Groups) GroupIdSuper(ctx context.Context) (int, error) {
 
 func (g *Groups) GetGroupInfoNative(ctx context.Context, groupID int) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetGroupInfo, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetGroupInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetGroupInfoNative(ctx, b, groupID)
 		return rerr
@@ -35,7 +35,7 @@ func (g *Groups) GetGroupInfoNative(ctx context.Context, groupID int) (jsontext.
 
 func (g *Groups) GetSubgroups(ctx context.Context, groupID int) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetSubgroups, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetSubgroups, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetSubgroups(ctx, b, groupID)
 		return rerr
@@ -48,7 +48,7 @@ func (g *Groups) GetSubgroups(ctx context.Context, groupID int) (jsontext.Value,
 
 func (g *Groups) GetGroupIdByName(ctx context.Context, name string) (int, error) {
 	var out int
-	err := g.client.runExtOp(ctx, OpHostGroupGetGroupId, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetGroupId, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetGroupIdByName(ctx, b, name)
 		return rerr
@@ -60,20 +60,20 @@ func (g *Groups) GetGroupIdByName(ctx context.Context, name string) (int, error)
 }
 
 func (g *Groups) MoveHostsFromGroupToGroup(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupMoveHostsFromGroupToGroup, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupMoveHostsFromGroupToGroup, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.MoveHostsFromGroupToGroup(ctx, b, params)
 	})
 }
 
 func (g *Groups) ResolveAndMoveToGroup(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupResolveAndMoveToGroup, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupResolveAndMoveToGroup, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.ResolveAndMoveToGroup(ctx, b, params)
 	})
 }
 
 func (g *Groups) GetDomains(ctx context.Context) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetDomains, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetDomains, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetDomains(ctx, b)
 		return rerr
@@ -86,7 +86,7 @@ func (g *Groups) GetDomains(ctx context.Context) (jsontext.Value, error) {
 
 func (g *Groups) GetDomainHosts(ctx context.Context, domain string) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetDomainHosts, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetDomainHosts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetDomainHosts(ctx, b, domain)
 		return rerr
@@ -98,26 +98,26 @@ func (g *Groups) GetDomainHosts(ctx context.Context, domain string) (jsontext.Va
 }
 
 func (g *Groups) AddDomain(ctx context.Context, domain string, domainType int) error {
-	return g.client.runExtOp(ctx, OpHostGroupAddDomain, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupAddDomain, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.AddDomain(ctx, b, domain, domainType)
 	})
 }
 
 func (g *Groups) DelDomain(ctx context.Context, domain string) error {
-	return g.client.runExtOp(ctx, OpHostGroupDelDomain, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupDelDomain, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.DelDomain(ctx, b, domain)
 	})
 }
 
 func (g *Groups) RestartNetworkScanning(ctx context.Context) error {
-	return g.client.runExtOp(ctx, OpHostGroupRestartNetworkScanning, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupRestartNetworkScanning, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.RestartNetworkScanning(ctx, b)
 	})
 }
 
 func (g *Groups) AddHost(ctx context.Context, params map[string]any) (string, error) {
 	var out string
-	err := g.client.runExtOp(ctx, OpHostGroupAddHost, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupAddHost, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.AddHost(ctx, b, params)
 		return rerr
@@ -129,20 +129,20 @@ func (g *Groups) AddHost(ctx context.Context, params map[string]any) (string, er
 }
 
 func (g *Groups) UpdateHostsMultiple(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupUpdateHostsMultiple, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupUpdateHostsMultiple, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.UpdateHostsMultiple(ctx, b, params)
 	})
 }
 
 func (g *Groups) RemoveHost(ctx context.Context, hostName string) error {
-	return g.client.runExtOp(ctx, OpHostGroupRemoveHost, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupRemoveHost, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.RemoveHost(ctx, b, hostName)
 	})
 }
 
 func (g *Groups) FindHostsAsync(ctx context.Context, params map[string]any) (string, error) {
 	var out string
-	err := g.client.runExtOp(ctx, OpHostGroupFindHostsAsync, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupFindHostsAsync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.FindHostsAsync(ctx, b, params)
 		return rerr
@@ -155,7 +155,7 @@ func (g *Groups) FindHostsAsync(ctx context.Context, params map[string]any) (str
 
 func (g *Groups) FindHostsAsyncGetAccessor(ctx context.Context, requestID string) (string, error) {
 	var out string
-	err := g.client.runExtOp(ctx, OpHostGroupFindHostsAsyncGetAccessor, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupFindHostsAsyncGetAccessor, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.FindHostsAsyncGetAccessor(ctx, b, requestID)
 		return rerr
@@ -167,14 +167,14 @@ func (g *Groups) FindHostsAsyncGetAccessor(ctx context.Context, requestID string
 }
 
 func (g *Groups) FindHostsAsyncCancel(ctx context.Context, requestID string) error {
-	return g.client.runExtOp(ctx, OpHostGroupFindHostsAsyncCancel, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupFindHostsAsyncCancel, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.FindHostsAsyncCancel(ctx, b, requestID)
 	})
 }
 
 func (g *Groups) ZeroVirusCountForGroup(ctx context.Context, groupID int) (string, error) {
 	var out string
-	err := g.client.runExtOp(ctx, OpHostGroupZeroVirusCountForGroup, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupZeroVirusCountForGroup, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.ZeroVirusCountForGroup(ctx, b, groupID)
 		return rerr
@@ -187,7 +187,7 @@ func (g *Groups) ZeroVirusCountForGroup(ctx context.Context, groupID int) (strin
 
 func (g *Groups) ZeroVirusCountForHosts(ctx context.Context, hostNames []string) (string, error) {
 	var out string
-	err := g.client.runExtOp(ctx, OpHostGroupZeroVirusCountForHosts, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupZeroVirusCountForHosts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.ZeroVirusCountForHosts(ctx, b, hostNames)
 		return rerr
@@ -199,20 +199,20 @@ func (g *Groups) ZeroVirusCountForHosts(ctx context.Context, hostNames []string)
 }
 
 func (g *Groups) AddHostsForSync(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupAddHostsForSync, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupAddHostsForSync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.AddHostsForSync(ctx, b, params)
 	})
 }
 
 func (g *Groups) AddGroupHostsForSync(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupAddGroupHostsForSync, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupAddGroupHostsForSync, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.AddGroupHostsForSync(ctx, b, params)
 	})
 }
 
 func (g *Groups) GetHostProductsParams(ctx context.Context, hostName string) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetHostProducts, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetHostProducts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetHostProductsParams(ctx, b, hostName)
 		return rerr
@@ -225,7 +225,7 @@ func (g *Groups) GetHostProductsParams(ctx context.Context, hostName string) (js
 
 func (g *Groups) HostGroupSSRead(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupSS_Read, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupSS_Read, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.HostGroupSSRead(ctx, b, params)
 		return rerr
@@ -237,26 +237,26 @@ func (g *Groups) HostGroupSSRead(ctx context.Context, params map[string]any) (js
 }
 
 func (g *Groups) HostGroupSSWrite(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupSS_Write, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupSS_Write, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.HostGroupSSWrite(ctx, b, params)
 	})
 }
 
 func (g *Groups) HostGroupSSCreateSection(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupSS_CreateSection, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupSS_CreateSection, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.HostGroupSSCreateSection(ctx, b, params)
 	})
 }
 
 func (g *Groups) HostGroupSSDeleteSection(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupSS_DeleteSection, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupSS_DeleteSection, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.HostGroupSSDeleteSection(ctx, b, params)
 	})
 }
 
 func (g *Groups) HostGroupSSGetNames(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupSS_GetNames, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupSS_GetNames, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.HostGroupSSGetNames(ctx, b, params)
 		return rerr
@@ -269,7 +269,7 @@ func (g *Groups) HostGroupSSGetNames(ctx context.Context, params map[string]any)
 
 func (g *Groups) GetRunTimeInfo(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetRunTimeInfo, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetRunTimeInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetRunTimeInfo(ctx, b, params)
 		return rerr
@@ -282,7 +282,7 @@ func (g *Groups) GetRunTimeInfo(ctx context.Context, params map[string]any) (jso
 
 func (g *Groups) GetStaticInfo(ctx context.Context) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetStaticInfo, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetStaticInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetStaticInfo(ctx, b)
 		return rerr
@@ -294,14 +294,14 @@ func (g *Groups) GetStaticInfo(ctx context.Context) (jsontext.Value, error) {
 }
 
 func (g *Groups) SetNextMode(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupSetNextMode, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupSetNextMode, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.SetNextMode(ctx, b, params)
 	})
 }
 
 func (g *Groups) GetHostfixesForProductOnHost(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetHostfixesForProductOnHost, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetHostfixesForProductOnHost, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetHostfixesForProductOnHost(ctx, b, params)
 		return rerr
@@ -314,7 +314,7 @@ func (g *Groups) GetHostfixesForProductOnHost(ctx context.Context, params map[st
 
 func (g *Groups) GetAllHostfixes(ctx context.Context) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetAllHostfixes, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetAllHostfixes, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetAllHostfixes(ctx, b)
 		return rerr
@@ -327,7 +327,7 @@ func (g *Groups) GetAllHostfixes(ctx context.Context) (jsontext.Value, error) {
 
 func (g *Groups) FindUsersParams(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupFindUsers, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupFindUsers, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.FindUsersParams(ctx, b, params)
 		return rerr
@@ -339,14 +339,14 @@ func (g *Groups) FindUsersParams(ctx context.Context, params map[string]any) (js
 }
 
 func (g *Groups) SetLocInfo(ctx context.Context, params map[string]any) error {
-	return g.client.runExtOp(ctx, OpHostGroupSetLocInfo, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return g.client.runExtOp(ctx, OpHostGroupSetLocInfo, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return g.client.native.SetLocInfo(ctx, b, params)
 	})
 }
 
 func (g *Groups) GetHostTasks(ctx context.Context, hostName string) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetHostTasks, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetHostTasks, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetHostTasks(ctx, b, hostName)
 		return rerr
@@ -359,7 +359,7 @@ func (g *Groups) GetHostTasks(ctx context.Context, hostName string) (jsontext.Va
 
 func (g *Groups) GetComponentsForProductOnHost(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetComponentsForProductOnHost, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetComponentsForProductOnHost, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetComponentsForProductOnHost(ctx, b, params)
 		return rerr
@@ -372,7 +372,7 @@ func (g *Groups) GetComponentsForProductOnHost(ctx context.Context, params map[s
 
 func (g *Groups) GetInstanceStatistics(ctx context.Context, params map[string]any) (jsontext.Value, error) {
 	var out jsontext.Value
-	err := g.client.runExtOp(ctx, OpHostGroupGetInstanceStatistics, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := g.client.runExtOp(ctx, OpHostGroupGetInstanceStatistics, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = g.client.native.GetInstanceStatistics(ctx, b, params)
 		return rerr

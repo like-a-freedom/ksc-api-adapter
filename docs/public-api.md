@@ -1,6 +1,6 @@
 # ksc-api-adapter public Go API
 
-18 December 2026 · Standalone read profile · [HTTP equivalent](device-search-http.md)
+28 December 2026 · Standalone client · [HTTP equivalent](device-search-http.md)
 
 ## Naming
 
@@ -37,8 +37,14 @@ func directMembers(ctx context.Context, client *adapter.Client, savedRoot string
 Create the client with `adapter.NewClient(cfg)`. See the [client contract](client-contract.md) for the trust pool, generation, reference key, credential provider, authorization and limits.
 
 - One host owns and closes each client. Handlers borrow it. Construction validates local settings and opens no network connection. Authentication is lazy.
-- Operations can be issued concurrently. A client serializes whole operations, including native cleanup. Queue time consumes the ordinary deadline. `client.OperationTimeout()` exposes the effective timeout to hosts.
+- Operations can be issued concurrently. The ordinary lane serializes KSC session work. A separate bounded lane permits group removal polling while ordinary reads continue. Queue time consumes the ordinary deadline. `client.OperationTimeout()` exposes the effective timeout to hosts.
 - Handle `client.Close(ctx)` separately from the result of the last read. It stops admission and uses a bounded cleanup deadline. Concurrent waiters can cancel their own waits. Completed shutdown is idempotent.
+
+## Operations and authority
+
+`client.Descriptors()` returns the complete registered catalog. Use `Config.CapabilityPolicy` for operation grants and mandatory preconditions. Supply `Config.Authorize` for additional scope checks. Passing only the policy method as a callback does not convey its required ETag settings. With both fields omitted the client permits reads only. The HTTPS command installs both.
+
+The group facade provides `Get`, `Children`, `Create`, `Update` and `Delete`. Use `WriteOptions.IfMatch` with the parsed current strong ETag for conditional single-target writes. Device moves take per-target tags in `MoveDevicesInput.ExpectedETags`. Extended Go methods without a version argument reject mandatory conditional writes. The HTTP pipeline can perform that check for the same operation and policy before invoking the method. See [contract review](contract-review.md) for limitations.
 
 ## Group entry points
 

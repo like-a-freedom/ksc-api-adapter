@@ -208,13 +208,8 @@ func (c *Client) UpdateGroup(ctx context.Context, budget *Budget, traceID [16]by
 	return err
 }
 
-// StartRemoveGroup initiates HostGroup.RemoveGroup and returns the action GUID
-// and owning session ID so callers can release the ordinary gate before polling.
-func (c *Client) StartRemoveGroup(ctx context.Context, budget *Budget, traceID [16]byte, groupID int) (actionGUID, sessionID string, err error) {
-	if groupID < 0 {
-		return "", "", transportErr(MethodRemoveGroup, "validation", true, ErrMalformedResponse)
-	}
-	_, err = c.call(ctx, budget, traceID, rpcRequest{
+func removeGroupRequest(groupID int, actionGUID *string) rpcRequest {
+	return rpcRequest{
 		method:       MethodRemoveGroup,
 		replayUnsafe: true,
 		payload: map[string]any{
@@ -226,14 +221,46 @@ func (c *Client) StartRemoveGroup(ctx context.Context, budget *Budget, traceID [
 			if err != nil || !present || isNull || guid == "" {
 				return ErrMalformedResponse
 			}
-			actionGUID = guid
+			*actionGUID = guid
 			return nil
 		},
-	})
-	if err != nil {
-		return "", "", err
 	}
-	return actionGUID, c.sessionID, nil
+}
+
+// StartRemoveGroupOnRunner creates the action on the dedicated socket that
+// the returned runner will retain for polling. The owner still serializes
+// session acquisition and creation with ordinary native operations.
+func (c *Client) StartRemoveGroupOnRunner(ctx context.Context, budget *Budget, traceID [16]byte, groupID int) (actionGUID, sessionID string, runner *AsyncActionRunner, err error) {
+	if groupID < 0 {
+		return "", "", nil, transportErr(MethodRemoveGroup, "validation", true, ErrMalformedResponse)
+	}
+	if !budget.valid() {
+		return "", "", nil, transportErr(MethodRemoveGroup, "budget", true, ErrInvalidBudget)
+	}
+	if c.passwordReject {
+		return "", "", nil, &TransportError{Method: MethodStartSession, Phase: "authentication", AuthKind: AuthPasswordRejected, Err: ErrUnexpectedStatus}
+	}
+	if err := c.ensureSession(ctx, budget, traceID); err != nil {
+		return "", "", nil, err
+	}
+	runner = c.NewAsyncActionRunner()
+	if err := c.startRemoveGroupOnRunner(ctx, budget, traceID, runner, groupID, &actionGUID); err != nil {
+		runner.Close()
+		return "", "", nil, err
+	}
+	return actionGUID, c.sessionID, runner, nil
+}
+
+func (c *Client) startRemoveGroupOnRunner(ctx context.Context, budget *Budget, traceID [16]byte, runner *AsyncActionRunner, groupID int, actionGUID *string) error {
+	runner.budget, runner.traceID = budget, traceID
+	rpc := removeGroupRequest(groupID, actionGUID)
+	rpc.sessionID, rpc.phase = c.sessionID, "request"
+	dedicated := &Client{endpoint: c.endpoint, httpClient: runner.httpClient}
+	if _, err := dedicated.doRPC(ctx, budget, traceID, rpc); err != nil {
+		return err
+	}
+	c.lastUsedAt = c.cfg.Now()
+	return nil
 }
 
 // IsGroupNotEmptyState reports whether finalized RemoveGroup pStateData carries
@@ -248,7 +275,18 @@ func (c *Client) RemoveGroup(ctx context.Context, budget *Budget, traceID [16]by
 	if groupID < 0 || runner == nil {
 		return transportErr(MethodRemoveGroup, "validation", true, ErrMalformedResponse)
 	}
-	actionGUID, sessionID, err := c.StartRemoveGroup(ctx, budget, traceID, groupID)
+	if !budget.valid() {
+		return transportErr(MethodRemoveGroup, "budget", true, ErrInvalidBudget)
+	}
+	if c.passwordReject {
+		return &TransportError{Method: MethodStartSession, Phase: "authentication", AuthKind: AuthPasswordRejected, Err: ErrUnexpectedStatus}
+	}
+	if err := c.ensureSession(ctx, budget, traceID); err != nil {
+		return err
+	}
+	var actionGUID string
+	err := c.startRemoveGroupOnRunner(ctx, budget, traceID, runner, groupID, &actionGUID)
+	sessionID := c.sessionID
 	if err != nil {
 		return err
 	}

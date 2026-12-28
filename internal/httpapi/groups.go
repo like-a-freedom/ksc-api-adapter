@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"net/http"
 	"strings"
@@ -11,15 +11,6 @@ import (
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
 	"github.com/like-a-freedom/ksc-api-adapter/internal/strictjson"
 )
-
-func (h *Handler) effectivePolicy() *adapter.CapabilityPolicy {
-	if h.policy != nil {
-		return h.policy
-	}
-	// Fail closed: nil policy means read-only.
-	p, _ := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: h.client.TargetGeneration()})
-	return p
-}
 
 func pathParam(pattern, actual, name string) (string, bool) {
 	pSegs := strings.Split(pattern, "/")
@@ -61,12 +52,7 @@ func (h *Handler) decodeStrictBody(w http.ResponseWriter, r *http.Request, reque
 		WriteProblem(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Expected application/json body", requestID, "", nil)
 		return false
 	}
-	var err error
-	if mp, ok := dst.(*map[string]any); ok {
-		err = strictjson.DecodeMap(r.Context(), r.Body, h.maxBodyBytes, mp)
-	} else {
-		err = strictjson.Decode(r.Context(), r.Body, h.maxBodyBytes, dst)
-	}
+	err := strictjson.Decode(r.Context(), r.Body, h.maxBodyBytes, dst)
 	if err != nil {
 		if errors.Is(err, strictjson.ErrBodyTooLarge) {
 			WriteProblem(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit", requestID, "", nil)
@@ -82,17 +68,15 @@ func (h *Handler) writeJSONWithETag(w http.ResponseWriter, status int, etag stri
 	if etag != "" {
 		w.Header().Set("ETag", etag)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-
-func (h *Handler) writePreview(w http.ResponseWriter, requestID string, desc adapter.OperationDescriptor, etag string, current, proposed any, affected *int, risks []adapter.RiskItem, unknowns []string) {
-	h.writePreviewCtx(context.Background(), w, requestID, desc, etag, current, proposed, affected, risks, unknowns)
+	if err := writeJSONStatus(w, status, body); err != nil {
+		if tracked, ok := w.(*responseWriter); ok {
+			tracked.writeError = true
+		}
+	}
 }
 
 func (h *Handler) writePreviewCtx(ctx context.Context, w http.ResponseWriter, requestID string, desc adapter.OperationDescriptor, etag string, current, proposed any, affected *int, risks []adapter.RiskItem, unknowns []string) {
-	allowed := h.effectivePolicy().Authorize(ctx, adapter.Intent{
+	allowed := h.policy.Authorize(ctx, adapter.Intent{
 		Operation:        desc.ID,
 		Impact:           desc.Impact,
 		TargetGeneration: h.client.TargetGeneration(),
@@ -128,11 +112,6 @@ func (h *Handler) serveGroupGet(w *responseWriter, r *http.Request, requestID st
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	view, err := h.client.Groups().Get(r.Context(), ref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -152,11 +131,6 @@ func (h *Handler) serveGroupChildren(w *responseWriter, r *http.Request, request
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	page, err := h.client.Groups().Children(r.Context(), ref)
 	if err != nil {
 		h.writeOperationErrorWithWarnings(w, requestID, err, page.Warnings)
@@ -172,9 +146,6 @@ type createGroupBody struct {
 
 func (h *Handler) serveGroupCreate(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("createGroup")
-	if !h.precheckWrite(w, r, requestID, desc, false) {
-		return
-	}
 	var body createGroupBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
@@ -188,7 +159,7 @@ func (h *Handler) serveGroupCreate(w *responseWriter, r *http.Request, requestID
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -209,10 +180,7 @@ func (h *Handler) serveGroupCreate(w *responseWriter, r *http.Request, requestID
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			parsed, _ := h.client.VerifyGroupRef(body.ParentRef)
 			out, err := h.client.Groups().Create(ctx, adapter.CreateGroupInput{ParentRef: parsed, Name: body.Name})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusCreated, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusCreated, err
 		},
 	})
 }
@@ -232,24 +200,16 @@ func (h *Handler) serveGroupCreatePreview(w *responseWriter, r *http.Request, re
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Parent group not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	view, err := h.client.Groups().Get(r.Context(), parentRef)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
 		return
 	}
-	h.writePreview(w, requestID, desc, view.ETag, view, map[string]any{"parent_ref": body.ParentRef, "name": body.Name}, nil, nil, []string{"duplicate_name_returns_existing_group_id"})
+	h.writePreviewCtx(r.Context(), w, requestID, desc, view.ETag, view, map[string]any{"parent_ref": body.ParentRef, "name": body.Name}, nil, nil, []string{"duplicate_name_returns_existing_group_id"})
 }
 
 func (h *Handler) serveGroupUpdate(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateGroup")
-	if !h.precheckWrite(w, r, requestID, desc, false) {
-		return
-	}
 	rawRef, ok := pathRef("/v1/groups/{ref}", r.URL.Path)
 	if !ok {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
@@ -264,7 +224,7 @@ func (h *Handler) serveGroupUpdate(w *responseWriter, r *http.Request, requestID
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -286,10 +246,7 @@ func (h *Handler) serveGroupUpdate(w *responseWriter, r *http.Request, requestID
 			parsed, _ := h.client.VerifyGroupRef(rawRef)
 			ifMatch, _ := adapter.ParseStrongETag(r.Header.Get("If-Match"))
 			out, err := h.client.Groups().Update(ctx, parsed, adapter.UpdateGroupInput{Name: body.Name}, adapter.WriteOptions{IfMatch: ifMatch})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
 }
@@ -310,18 +267,13 @@ func (h *Handler) serveGroupUpdatePreview(w *responseWriter, r *http.Request, re
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	view, err := h.client.Groups().Get(r.Context(), parsed)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
 		return
 	}
 	one := 1
-	h.writePreview(w, requestID, desc, view.ETag, view, map[string]any{"name": body.Name}, &one, nil, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, view.ETag, view, map[string]any{"name": body.Name}, &one, nil, nil)
 }
 
 func (h *Handler) serveGroupDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -337,7 +289,7 @@ func (h *Handler) serveGroupDelete(w *responseWriter, r *http.Request, requestID
 		KSCAccount:         h.kscAccount,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
-		Policy:             h.effectivePolicy(),
+		Policy:             h.policy,
 		AuditSink:          h.auditSink,
 		Logger:             h.logger,
 		VerifyMAC: func(ref string) bool {
@@ -370,10 +322,7 @@ func (h *Handler) serveGroupDelete(w *responseWriter, r *http.Request, requestID
 			parsed, _ := h.client.VerifyGroupRef(rawRef)
 			ifMatch, _ := adapter.ParseStrongETag(r.Header.Get("If-Match"))
 			out, err := h.client.Groups().Delete(ctx, parsed, adapter.WriteOptions{IfMatch: ifMatch, MaxWait: effWait})
-			if err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, nil
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
 }
@@ -390,11 +339,6 @@ func (h *Handler) serveGroupDeletePreview(w *responseWriter, r *http.Request, re
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	view, err := h.client.Groups().Get(r.Context(), parsed)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -408,5 +352,5 @@ func (h *Handler) serveGroupDeletePreview(w *responseWriter, r *http.Request, re
 		risks = append(risks, adapter.RiskItem{Code: "group_not_empty", Message: "Group contains child groups or devices"})
 	}
 	one := 1
-	h.writePreview(w, requestID, desc, view.ETag, view, nil, &one, risks, nil)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, view.ETag, view, nil, &one, risks, nil)
 }

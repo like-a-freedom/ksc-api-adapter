@@ -43,7 +43,7 @@ func TestVerbPreservingPreviewMatching(t *testing.T) {
 
 func TestWritePipelineOracleSafePrecedenceAndAuditFailure(t *testing.T) {
 	desc := adapter.OperationDescriptor{
-		ID:                 "groups.update",
+		ID:                 adapter.OpUpdateGroup,
 		OpenAPIOperationID: "updateGroup",
 		Impact:             adapter.ImpactUpdate,
 		Replay:             adapter.ReplayIdempotent,
@@ -63,17 +63,19 @@ func TestWritePipelineOracleSafePrecedenceAndAuditFailure(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&stderr, nil))
 
 	newPol := func(allowUpdate bool, requireIfMatch bool) *adapter.CapabilityPolicy {
+		var allow []string
 		impacts := []adapter.Impact{adapter.ImpactRead}
 		var req []adapter.Impact
 		if allowUpdate {
+			allow = []string{"groups.child.update"}
 			impacts = append(impacts, adapter.ImpactUpdate)
 		}
 		if requireIfMatch {
 			req = []adapter.Impact{adapter.ImpactUpdate}
 		}
 		p, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
-			TargetGeneration:  "gen-1",
-			AllowedImpacts:    impacts,
+			TargetGeneration: "gen-1",
+			AllowedImpacts:   impacts, AllowOperations: allow,
 			RequireIfMatchFor: req,
 		})
 		if err != nil {

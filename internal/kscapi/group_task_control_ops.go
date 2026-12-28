@@ -35,7 +35,7 @@ func (c *Client) GetTaskByRevision(ctx context.Context, budget *Budget, objID in
 	var out map[string]jsontext.Value
 	err = c.CallEnvelope(ctx, budget, MethodGroupTaskGetByRevision, req, func(env Envelope) error {
 		var derr error
-		out, derr = DecodeParamsRetValEnvelope(env)
+		out, derr = taskUnwrapParamsOrObject(env.PxgRetVal)
 		return derr
 	})
 	return out, err

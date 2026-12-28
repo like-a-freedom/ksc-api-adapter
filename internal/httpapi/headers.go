@@ -79,8 +79,8 @@ func parsePreferWait(values []string) (time.Duration, *adapter.Error) {
 					Message: "Invalid Prefer wait directive",
 				}
 			}
-			secs, err := strconv.Atoi(strings.TrimSpace(val))
-			if err != nil || secs <= 0 {
+			secs, err := strconv.ParseUint(strings.TrimSpace(val), 10, 63)
+			if err != nil || secs == 0 || secs > uint64((1<<63-1)/time.Second) {
 				return 0, &adapter.Error{
 					Code:    adapter.ErrInvalidHeader,
 					Message: "Prefer wait must be a positive integer number of seconds",

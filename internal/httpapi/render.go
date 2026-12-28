@@ -38,6 +38,7 @@ type deviceStatus struct {
 }
 
 type deviceItem struct {
+	ETag        string         `json:"etag,omitempty"`
 	Status      *deviceStatus  `json:"status,omitempty"`
 	Ref         *string        `json:"ref,omitempty"`
 	Unresolved  string         `json:"unresolved,omitempty"`
@@ -132,7 +133,8 @@ func renderDevice(item adapter.Device) deviceItem {
 		ref = &value
 	}
 	device := deviceItem{
-		Ref: ref, Unresolved: item.Unresolved, Origin: item.Origin,
+		ETag: item.ETag,
+		Ref:  ref, Unresolved: item.Unresolved, Origin: item.Origin,
 		DisplayName: item.DisplayName, FQDN: item.FQDN, LastSeen: item.LastSeen,
 	}
 	if item.Status != nil {

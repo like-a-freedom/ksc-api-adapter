@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,5 +79,53 @@ func TestGetRoutesHaveReadImpact(t *testing.T) {
 		if desc.Impact != adapter.ImpactRead {
 			t.Errorf("GET %s (%s) has impact %s, want read", r.path, r.operationID, desc.Impact)
 		}
+	}
+}
+
+func TestEveryMutationChecksHeadersAndReadOnlyPolicyBeforeHandlers(t *testing.T) {
+	client, peer := newHTTPTestClient(t, nil)
+	defer closeHTTPTestClient(t, client)
+	h := newHTTPTestHandler(t, client, slog.New(slog.DiscardHandler), 1, 0)
+	placeholder := regexp.MustCompile(`\{[^}]+\}`)
+	var audit []adapter.AuditEvent
+	h.auditSink = func(_ context.Context, event adapter.AuditEvent) error { audit = append(audit, event); return nil }
+	for _, rt := range h.routes {
+		d, preview, ok := routeDescriptor(rt)
+		if !ok {
+			t.Errorf("%s missing descriptor", rt.operationID)
+			continue
+		}
+		path := placeholder.ReplaceAllString(rt.path, "unverified")
+		matched, _ := matchRouteFrom(h.routes, rt.method, path)
+		if matched.operationID != rt.operationID || matched.serve == nil {
+			t.Errorf("unreachable %s via %s %s, got %s", rt.operationID, rt.method, path, matched.operationID)
+		}
+		if preview {
+			parent, _ := matchRouteFrom(h.routes, rt.method, strings.TrimSuffix(path, "/preview"))
+			if d.Impact == adapter.ImpactRead || parent.operationID != d.OpenAPIOperationID {
+				t.Errorf("unpaired preview %s", rt.operationID)
+			}
+			continue
+		}
+		if d.Impact == adapter.ImpactRead {
+			continue
+		}
+		for _, want := range []int{400, 403} {
+			req := httptest.NewRequest(rt.method, path, strings.NewReader("invalid"))
+			req.Header.Set("Authorization", "Bearer "+bearerCanary)
+			req.Header.Set("Content-Type", "application/json")
+			if want == 400 {
+				req.Header.Set("If-Match", "*")
+			}
+			rec := httptest.NewRecorder()
+			audit = nil
+			h.ServeHTTP(rec, req)
+			if rec.Code != want || len(audit) != 1 || audit[0].HTTPStatus != want || audit[0].OperationID != d.ID || audit[0].Outcome != adapter.OutcomeRejected || len(audit[0].TargetRefs) != 0 {
+				t.Errorf("%s status %d want %d, audits %v", rt.operationID, rec.Code, want, audit)
+			}
+		}
+	}
+	if len(peer.Calls()) != 0 {
+		t.Fatal("rejected requests reached KSC")
 	}
 }

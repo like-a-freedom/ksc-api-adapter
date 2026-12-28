@@ -75,12 +75,12 @@ func (p *CapabilityPolicy) AllowsMutations() bool {
 	if p == nil {
 		return false
 	}
-	for imp, ok := range p.allowedImpacts {
-		if ok && imp != ImpactRead {
+	for _, d := range descriptors().all {
+		if d.Impact != ImpactRead && p.allows(d.ID, d.Impact) {
 			return true
 		}
 	}
-	return len(p.allowPatterns) > 0
+	return false
 }
 
 // Authorize implements Authorizer. Explicit deny always wins over explicit allow,
@@ -89,17 +89,54 @@ func (p *CapabilityPolicy) Authorize(_ context.Context, intent Intent) error {
 	if p == nil || intent.TargetGeneration != p.targetGeneration {
 		return ErrPolicyDenied
 	}
-	op := string(intent.Operation)
-	if matchesAny(p.denyPatterns, op) {
+	idx := descriptors()
+	i, ok := idx.byID[intent.Operation]
+	if !ok || idx.all[i].Impact != intent.Impact || !p.allows(intent.Operation, intent.Impact) {
 		return ErrPolicyDenied
 	}
+	return nil
+}
+
+func (p *CapabilityPolicy) allows(operation Operation, impact Impact) bool {
+	op := string(operation)
+	if !availableOperation(operation) {
+		return false
+	}
+	// Numeric child IDs have no immutable identity witness across restores.
+	// Broad impact switches alone cannot opt into this risk.
+	switch operation {
+	case OpUpdateGroup, OpDeleteGroup, OpCreateGroup:
+		alias := "groups.child." + strings.TrimPrefix(op, "groups.")
+		if matchesAny(p.denyPatterns, alias) || matchesAny(p.denyPatterns, op) {
+			return false
+		}
+		for _, pat := range p.allowPatterns {
+			if pat == alias || pat == "groups.child.*" || pat == op {
+				return true
+			}
+		}
+		return false
+	}
+	if matchesAny(p.denyPatterns, op) {
+		return false
+	}
 	if matchesAny(p.allowPatterns, op) {
-		return nil
+		return true
 	}
-	if intent.Impact != "" && p.allowedImpacts[intent.Impact] {
-		return nil
+	if impact != "" && p.allowedImpacts[impact] {
+		return true
 	}
-	return ErrPolicyDenied
+	return false
+}
+
+// Do not dispatch password changes without verified protection or update an
+// incident without a verified projection of its writable state.
+func availableOperation(op Operation) bool {
+	switch op {
+	case OpUpdateCredPasswords, OpSecurityPolicyChangeUserPassword, OpUpdateIncident:
+		return false
+	}
+	return true
 }
 
 // RequiresIfMatch reports whether a descriptor must carry If-Match under this policy.

@@ -14,9 +14,11 @@ cmd/ksc-api-adapter -> internal/httpapi -> kscapiadapter -> internal/kscapi
 
 | Package | Owns | Direct local dependencies |
 | --- | --- | --- |
-| [cmd/ksc-api-adapter](../cmd/ksc-api-adapter) | Init, serve, healthcheck, secret loading, operator policy, composition and shutdown | Root, config, secretfile, httpapi, telemetry |
-| [internal/httpapi](../internal/httpapi) | Authentication, route table, admission, HTTP validation, response types and diagnostics | Root, strictjson, telemetry |
-| [kscapiadapter](../client.go) | Public values, normalized intent, authority, field mapping, references, limits and coverage | kscapi, telemetry |
+| [cmd/ksc-api-adapter](../cmd/ksc-api-adapter) | Init, serve, healthcheck, secret loading, operator policy, composition and shutdown | Root, config, secretfile, httpapi, telemetry, audit |
+| [internal/httpapi](../internal/httpapi) | Authentication, route table, admission, HTTP validation, response types and diagnostics | Root, strictjson, telemetry, precondition |
+| [kscapiadapter](../client.go) | Public values, normalized intent, authority, field mapping, references, limits and coverage | kscapi, telemetry, precondition |
+| [internal/precondition](../internal/precondition) | Associates a successful HTTP version check with the same operation and policy | Standard library |
+| [internal/audit](../internal/audit) | Private append-only service audit records | Standard library |
 | [internal/kscapi](../internal/kscapi) | Native requests, TLS, sessions, KSC wire types, traversal and cleanup | endpoint, telemetry |
 | [internal/config](../internal/config) | Strict configuration, path resolution, probe settings and timeout ordering | Root (client limits), endpoint, secretfile, strictjson |
 | [internal/endpoint](../internal/endpoint) | Origin and host/port syntax without network access | Standard library |

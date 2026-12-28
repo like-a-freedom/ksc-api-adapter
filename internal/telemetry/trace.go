@@ -59,7 +59,7 @@ func Start(ctx context.Context, logger *slog.Logger) (context.Context, *Trace) {
 	return context.WithValue(ctx, traceKey{}, t), t
 }
 
-// Operation adopts an HTTP trace once. A direct or nested call owns a fresh one.
+// Operation claims a trace for one facade call. Concurrent and nested calls get a separate trace.
 func Operation(ctx context.Context) (context.Context, *Trace) {
 	t := From(ctx)
 	if t == nil || !t.claimed.CompareAndSwap(false, true) {
@@ -68,6 +68,10 @@ func Operation(ctx context.Context) (context.Context, *Trace) {
 	}
 	return ctx, t
 }
+
+// EndOperation allows a subsequent call in the same request to keep its
+// correlation IDs, attempt counters and cleanup evidence.
+func (t *Trace) EndOperation() { t.claimed.Store(false) }
 
 func From(ctx context.Context) *Trace {
 	t, _ := ctx.Value(traceKey{}).(*Trace)

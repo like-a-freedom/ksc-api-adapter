@@ -115,3 +115,23 @@ func TestFileSinkErrorsAfterCloseAndOnCanceledContext(t *testing.T) {
 		t.Fatal("expected error writing to closed sink")
 	}
 }
+
+func TestAuditSinkRefusesConfigurationAndHardLinks(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input")
+	if err := os.WriteFile(input, []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "alias")
+	if err := os.Link(input, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{input, alias} {
+		if sink, err := OpenFileSink(path, input); err == nil {
+			if err := sink.Close(); err != nil {
+				t.Error(err)
+			}
+			t.Fatal("audit can overwrite service input")
+		}
+	}
+}

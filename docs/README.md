@@ -1,8 +1,8 @@
 # ksc-api-adapter documentation
 
-The [standalone service](../README.md) implements root and field discovery, bounded direct device search and lookup by reference on KSC Linux 17. Start with [setup](operations.md), the [HTTP example](device-search-http.md), [OpenAPI](openapi.yaml) or the [Go API](public-api.md). See the [adapter verification record](standalone-validation.md#adapter-verification) for tested versions and limitations.
+The [standalone service](../README.md) supports reads and explicitly enabled writes on KSC Linux 17. The [contract review](contract-review.md) separates verified behavior from the target design. Start with [setup](operations.md), the [HTTP example](device-search-http.md), [OpenAPI](openapi.yaml) or the [Go API](public-api.md). See the [adapter verification record](standalone-validation.md#adapter-verification) for tested versions and limitations.
 
-The [integration concept](integration-concept.md) and [REST priorities](http-api-assessment.md) describe the wider design. The [full read and write contract](full-contract.md) drafts mutations across the whole [KSC 17 Open API](native-coverage.md). The [decision record](contract-decisions.md) explains its choices. The [validation matrix](validation-strategy.md#live-verification-matrix) covers current and future work.
+The [integration concept](integration-concept.md) and [REST priorities](http-api-assessment.md) describe the wider design. The [full read and write contract](full-contract.md) defines the target for mutations across the whole [KSC 17 Open API](native-coverage.md). The [decision record](contract-decisions.md) explains its choices. The [validation matrix](validation-strategy.md#live-verification-matrix) covers current and future work.
 
 - The [technical assessment](ksc-open-api-17-assessment.md) explains why the API is usable and where KSC retains state.
 - The [glossary](../GLOSSARY.md) defines the terms used across the contract.

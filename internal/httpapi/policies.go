@@ -35,19 +35,13 @@ func (h *Handler) servePolicyDelete(w *responseWriter, r *http.Request, requestI
 func (h *Handler) servePolicyActivate(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("setPolicyActive")
 	raw, _ := pathRef("/v1/policies/{ref}/activate", r.URL.Path)
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is not authorized", requestID, "", nil)
-			return
-		}
-	}
 	var body policyActiveBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy)
@@ -72,7 +66,7 @@ func (h *Handler) servePolicyRoaming(w *responseWriter, r *http.Request, request
 	raw, _ := pathRef("/v1/policies/{ref}/roaming", r.URL.Path)
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy)
@@ -101,19 +95,13 @@ func (h *Handler) servePolicyProfilesList(w *responseWriter, r *http.Request, re
 func (h *Handler) servePolicyProfileDelete(w *responseWriter, r *http.Request, requestID string) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("deletePolicyProfile")
 	raw, _ := pathRef("/v1/policies/{ref}/profiles", r.URL.Path)
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is not authorized", requestID, "", nil)
-			return
-		}
-	}
 	var body nameBody
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy)
@@ -164,15 +152,12 @@ func (h *Handler) servePolicyUpdate(w *responseWriter, r *http.Request, requestI
 	raw, _ := pathRef("/v1/policies/{ref}", r.URL.Path)
 	var body policyUpdateBody
 	desc, _ := adapter.LookupDescriptorByOpenAPIID("updatePolicy")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindPolicy)
@@ -204,9 +189,9 @@ func (h *Handler) servePolicyCopyOrMove(w *responseWriter, r *http.Request, requ
 		return
 	}
 	var body policyCopyBody
-	h.serveWriteBody(w, r, requestID, "copyOrMovePolicy", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "copyOrMovePolicy", func() bool {
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Policies().Get(ctx, int64(id)) }, func(ctx context.Context) (any, int, error) {
 		gid, ok := h.client.ResolveGroupID(body.NewGroupRef)
 		if !ok {
 			return nil, 0, &adapter.Error{Code: adapter.ErrNotFound, Message: "group not found"}
@@ -278,9 +263,9 @@ func (h *Handler) servePolicyRevert(w *responseWriter, r *http.Request, requestI
 		return
 	}
 	var body policyRevertBody
-	h.serveWriteBody(w, r, requestID, "revertPolicy", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "revertPolicy", func() bool {
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Policies().Get(ctx, int64(id)) }, func(ctx context.Context) (any, int, error) {
 		res, err := h.client.Policies().RevertToRevision(ctx, int64(id), body.RevisionID)
 		if err != nil {
 			return nil, 0, err
@@ -362,7 +347,7 @@ func (h *Handler) servePolicyProfileGet(w *responseWriter, r *http.Request, requ
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.serveVersionedRead(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Policies().GetProfile(ctx, int64(id), 0, name)
 	})
 }
@@ -397,7 +382,7 @@ func (h *Handler) servePolicyProfileUpdate(w *responseWriter, r *http.Request, r
 		name string
 		body profileUpdateBody
 	)
-	h.serveWriteBody(w, r, requestID, "updatePolicyProfile", func() bool {
+	h.serveResolvedWriteBody(w, r, requestID, "updatePolicyProfile", func() bool {
 		raw, _ := pathRef(pat, r.URL.Path)
 		var ok, nok bool
 		id, ok = h.client.VerifyIntResourceRef(raw, adapter.RefKindPolicy)
@@ -407,7 +392,7 @@ func (h *Handler) servePolicyProfileUpdate(w *responseWriter, r *http.Request, r
 			return false
 		}
 		return h.decodeStrictBody(w, r, requestID, &body)
-	}, func(ctx context.Context) (any, int, error) {
+	}, func(ctx context.Context) (any, error) { return h.client.Policies().GetProfile(ctx, int64(id), 0, name) }, func(ctx context.Context) (any, int, error) {
 		if err := h.client.Policies().UpdateProfile(ctx, int64(id), name, body.Attrs); err != nil {
 			return nil, 0, err
 		}
@@ -738,11 +723,6 @@ func (h *Handler) serveGroupPoliciesList(w *responseWriter, r *http.Request, req
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Policies().ListForGroup(r.Context(), gref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -762,11 +742,6 @@ func (h *Handler) serveGroupEffectivePoliciesList(w *responseWriter, r *http.Req
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Policies().ListEffectiveForGroup(r.Context(), gref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)

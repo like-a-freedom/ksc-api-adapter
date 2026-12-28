@@ -17,6 +17,7 @@ func (d *Devices) Get(ctx context.Context, ref DeviceRef, fields []DeviceField) 
 		return device, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	defer func() {
 		if resultErr != nil {
 			warnings := completeRead(trace, CoverageUnknown, 0, resultErr, nil)
@@ -63,5 +64,13 @@ func (d *Devices) Get(ctx context.Context, ref DeviceRef, fields []DeviceField) 
 	if err := authorize(new(*row.GroupID)); err != nil {
 		return device, err
 	}
-	return projectDevice(c.key, c.generation, row, fields), nil
+	device = projectDevice(c.key, c.generation, row, fields)
+	if slices.Contains(fields, DisplayName) && row.DisplayName != nil {
+		tag, err := DeviceFingerprintETag(*row.GroupID, *row.DisplayName)
+		if err != nil {
+			return Device{}, apiError(ErrInternalError, "could not compute device ETag", err)
+		}
+		device.ETag = tag.HeaderValue()
+	}
+	return device, nil
 }

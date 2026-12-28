@@ -22,6 +22,7 @@ type HandlerConfig struct {
 	Client             *adapter.Client
 	BearerToken        string `json:"-"`
 	MaxInFlight        int
+	AsyncMaxInFlight   int
 	MaxQueue           int
 	MaxBodyBytes       int64
 	Policy             *adapter.CapabilityPolicy `json:"-"`
@@ -40,6 +41,9 @@ type Handler struct {
 	client             *adapter.Client
 	tokenDigest        [sha256.Size]byte
 	inFlight           chan struct{}
+	asyncInFlight      chan struct{}
+	asyncQueue         chan struct{}
+	routes             []route
 	queue              chan struct{}
 	maxBodyBytes       int64
 	policy             *adapter.CapabilityPolicy
@@ -70,9 +74,25 @@ func NewHandler(cfg HandlerConfig) (*Handler, error) {
 	if cleanupTimeout <= 0 {
 		cleanupTimeout = 3 * time.Second
 	}
+	if cfg.AsyncMaxInFlight == 0 {
+		cfg.AsyncMaxInFlight = 1
+	}
+	if cfg.AsyncMaxInFlight < 1 || cfg.AsyncMaxInFlight > 4 {
+		return nil, errors.New("httpapi: invalid async admission limit")
+	}
+	if cfg.Policy == nil {
+		policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: cfg.Client.TargetGeneration()})
+		if err != nil {
+			return nil, err
+		}
+		cfg.Policy = policy
+	}
 	h := &Handler{
-		client:      cfg.Client,
-		tokenDigest: bearerDigest(cfg.BearerToken),
+		routes:        businessRoutes(),
+		asyncInFlight: make(chan struct{}, cfg.AsyncMaxInFlight),
+		asyncQueue:    make(chan struct{}, cfg.MaxQueue),
+		client:        cfg.Client,
+		tokenDigest:   bearerDigest(cfg.BearerToken),
 		// These channels represent independent in-flight permits and queued admission slots.
 		inFlight:           make(chan struct{}, cfg.MaxInFlight),
 		queue:              make(chan struct{}, cfg.MaxQueue),
@@ -172,7 +192,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Request-ID", requestID)
 	tracked := &responseWriter{ResponseWriter: w, trace: trace}
-	matched, allowed := matchRouteFrom(businessRoutes(), r.Method, r.URL.Path)
+	matched, allowed := matchRouteFrom(h.routes, r.Method, r.URL.Path)
 	defer h.logCompletion(ctx, r.Method, matched, tracked, start)
 	if matched.operationID == "probe" {
 		status := http.StatusOK
@@ -191,20 +211,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opTimeout := h.client.OperationTimeout()
-	if matched.operationID == "deleteGroup" && h.asyncActionMaxWait > opTimeout {
-		opTimeout = h.asyncActionMaxWait
+	desc, preview, found := routeDescriptor(matched)
+	async := !preview && desc.Duration == adapter.DurationAsyncAction
+	if async {
+		opTimeout = effectiveAsyncWait(0, desc.MaxWait, h.asyncActionMaxWait)
 	}
 	opCtx, cancel := context.WithDeadline(ctx, start.Add(opTimeout))
 	defer cancel()
 	r = r.WithContext(opCtx)
 	// Per-request write deadline replaces global http.Server.WriteTimeout so
 	// future async actions can use Prefer: wait without breaking ordinary routes.
-	_ = http.NewResponseController(w).SetWriteDeadline(start.Add(opTimeout + h.cleanupTimeout + 5*time.Second))
+	if err := http.NewResponseController(w).SetWriteDeadline(start.Add(opTimeout + h.cleanupTimeout + 5*time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		h.writeOperationError(tracked, requestID, err)
+		return
+	}
 	if !h.authorized(r) {
 		extra := make(http.Header)
 		extra.Set("WWW-Authenticate", `Bearer realm="ksc-api-adapter"`)
 		WriteProblem(tracked, http.StatusUnauthorized, "unauthorized", "Authentication required", requestID, "", extra)
 		return
+	}
+	if matched.serve != nil && found && desc.Impact != adapter.ImpactRead && !preview {
+		defer h.auditEarlyRejection(tracked, r, desc, requestID)
 	}
 	if !h.ready() {
 		h.writeOperationError(tracked, requestID, errDraining)
@@ -220,14 +248,61 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(tracked, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", requestID, "", extra)
 		return
 	}
-	if len(r.Header.Values("Idempotency-Key")) != 0 {
+	if !found {
+		WriteProblem(tracked, 500, string(adapter.ErrInternalError), "Operation descriptor unavailable", requestID, "", nil)
+		return
+	}
+	var hasTag bool
+	if desc.Impact != adapter.ImpactRead {
+		_, present, _, err := checkControlHeaders(r.Header, desc, desc.MaxTargets > 0 || desc.ID == adapter.OpDeleteTags)
+		if err != nil {
+			WriteProblem(tracked, 400, string(err.Code), err.Message, requestID, "", nil)
+			return
+		}
+		hasTag = present
+	} else if len(r.Header.Values("Idempotency-Key")) != 0 {
 		WriteProblem(tracked, http.StatusBadRequest, string(adapter.ErrUnsupportedHeader), "Idempotency-Key is not supported by this stateless adapter", requestID, "", nil)
 		return
+	}
+	if matched.acceptsQuery && r.URL.RawQuery != "" {
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			WriteProblem(tracked, http.StatusUnprocessableEntity, "invalid_query", "Malformed query string", requestID, "query", nil)
+			return
+		}
 	}
 	if !matched.acceptsQuery && validateEmptyQuery(r.URL) != nil {
 		WriteProblem(tracked, http.StatusUnprocessableEntity, "invalid_query", "Query parameters are not supported", requestID, "query", nil)
 		return
 	}
+	if !preview {
+		intent := adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}
+		if err := h.policy.Authorize(r.Context(), intent); err != nil {
+			h.writeOperationError(tracked, requestID, &adapter.Error{Code: adapter.ErrForbidden})
+			return
+		}
+		if desc.MaxTargets == 0 && h.policy.RequiresIfMatch(desc) && !hasTag {
+			h.writeOperationError(tracked, requestID, &adapter.Error{Code: adapter.ErrPreconditionRequired})
+			return
+		}
+	}
+	if desc.ID == adapter.OpGetDevice {
+		raw := strings.TrimPrefix(r.URL.EscapedPath(), "/v1/devices/")
+		ref, err := adapter.ParseDeviceRef(raw)
+		if err != nil {
+			h.writeOperationError(tracked, requestID, err)
+			return
+		}
+		tracked.deviceRef = ref
+	}
+	inFlight, queue := h.inFlight, h.queue
+	if async {
+		inFlight, queue = h.asyncInFlight, h.asyncQueue
+	}
+	if err := h.admit(r.Context(), inFlight, queue); err != nil {
+		h.writeOperationError(tracked, requestID, err)
+		return
+	}
+	defer func() { <-inFlight }()
 	matched.serve(h, tracked, r, requestID)
 }
 
@@ -236,11 +311,6 @@ func (h *Handler) serveRoots(tracked *responseWriter, r *http.Request, requestID
 		WriteProblem(tracked, http.StatusUnprocessableEntity, "invalid_request", "Root discovery does not accept a body", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(tracked, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	page, err := h.client.Groups().Roots(r.Context())
 	if err != nil {
 		h.writeOperationErrorWithWarnings(tracked, requestID, err, page.Warnings)
@@ -256,16 +326,8 @@ var (
 	errSaturated = errors.New("httpapi: service saturated")
 )
 
-func (h *Handler) acquire(w http.ResponseWriter, r *http.Request, requestID string) (func(), bool) {
-	if err := h.admit(r.Context()); err != nil {
-		h.writeOperationError(w, requestID, err)
-		return nil, false
-	}
-	return func() { <-h.inFlight }, true
-}
-
 // Finish waiting and return the queue slot before writing any HTTP response.
-func (h *Handler) admit(ctx context.Context) error {
+func (h *Handler) admit(ctx context.Context, inFlight, queue chan struct{}) error {
 	drain := h.drainSignal()
 	check := func() error {
 		if err := ctx.Err(); err != nil {
@@ -282,22 +344,22 @@ func (h *Handler) admit(ctx context.Context) error {
 		return err
 	}
 	select {
-	case h.inFlight <- struct{}{}:
+	case inFlight <- struct{}{}:
 	default:
 		select {
-		case h.queue <- struct{}{}:
+		case queue <- struct{}{}:
 		default:
 			return errSaturated
 		}
 		start := time.Now()
 		defer func() {
-			<-h.queue
+			<-queue
 			if trace := telemetry.From(ctx); trace != nil {
 				trace.Queue += time.Since(start)
 			}
 		}()
 		select {
-		case h.inFlight <- struct{}{}:
+		case inFlight <- struct{}{}:
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-drain:
@@ -306,7 +368,7 @@ func (h *Handler) admit(ctx context.Context) error {
 	}
 	// A permit can become available at the same instant as cancellation.
 	if err := check(); err != nil {
-		<-h.inFlight
+		<-inFlight
 		return err
 	}
 	return nil
@@ -450,6 +512,8 @@ type responseWriter struct {
 	trace      *telemetry.Trace
 	status     int
 	writeError bool
+	deviceRef  adapter.DeviceRef
+	audited    bool
 }
 
 func (w *responseWriter) WriteHeader(status int) {
@@ -468,4 +532,36 @@ func (w *responseWriter) Write(body []byte) (int, error) {
 		w.writeError = true
 	}
 	return n, err
+}
+
+// A preview uses its execution sibling's controls but reports permission in the response.
+func routeDescriptor(r route) (adapter.OperationDescriptor, bool, bool) {
+	id := r.operationID
+	preview := strings.HasSuffix(r.path, "/preview")
+	if preview {
+		name, ok := strings.CutPrefix(id, "preview")
+		if !ok || name == "" {
+			return adapter.OperationDescriptor{}, true, false
+		}
+		id = strings.ToLower(name[:1]) + name[1:]
+	}
+	d, ok := adapter.LookupDescriptorByOpenAPIID(id)
+	return d, preview, ok
+}
+
+// Requests rejected before the domain pipeline have no verified target to record.
+func (h *Handler) auditEarlyRejection(w *responseWriter, r *http.Request, d adapter.OperationDescriptor, requestID string) {
+	if w.audited || w.status < 400 {
+		return
+	}
+	w.trace.SetWriteMeta(string(d.Impact), "", string(d.Precondition), string(adapter.OutcomeRejected), 0)
+	if h.auditSink == nil {
+		return
+	}
+	ev := adapter.AuditEvent{Time: time.Now().UTC(), RequestID: requestID, TraceID: w.trace.TraceID(),
+		OperationID: d.ID, Impact: d.Impact, KSCAccount: h.kscAccount, Outcome: adapter.OutcomeRejected,
+		HTTPStatus: w.status, ErrorCode: adapter.ErrorCode(w.trace.ErrorCode)}
+	if err := h.auditSink(context.WithoutCancel(r.Context()), ev); err != nil {
+		h.logger.WarnContext(r.Context(), "audit_write_failed", "request_id", requestID, "operation_id", string(d.ID))
+	}
 }

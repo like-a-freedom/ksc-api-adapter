@@ -1,7 +1,7 @@
 package kscapi
 
 // taskMethodPolicies returns the complete transport allowlist definitions
-// for all 45 Tasks methods, ready for registerMethodPolicies() in registry.go.
+// for all 45 Tasks methods.
 func taskMethodPolicies() map[string]methodPolicy {
 	return map[string]methodPolicy{
 		// GroupTaskControlApi (7).

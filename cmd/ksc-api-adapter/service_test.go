@@ -44,7 +44,11 @@ func TestLoadServiceRejectsUnsafeRotation(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(target, tc.dest), append(value, '\n'), 0600); err != nil {
 				t.Fatal(err)
 			}
-			client, token, _, err := loadService(t.Context(), cfg, cfg.Limits.Effective().Client)
+			policy, err := cfg.Policy.ToCapabilityPolicy(cfg.TargetGeneration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, token, _, err := loadService(t.Context(), cfg, cfg.Limits.Effective().Client, policy)
 			if client != nil {
 				if closeErr := client.Close(t.Context()); closeErr != nil {
 					t.Error(closeErr)
@@ -73,8 +77,8 @@ func TestAuthorizeServiceIntentValidatesSortOrder(t *testing.T) {
 		{name: "invalid", order: "sideways", want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := authorizeServiceIntent("gen-1", adapter.Intent{
-				Operation:        adapter.OpSearchDevices,
+			err := validateServiceScope(t.Context(), adapter.Intent{
+				Operation: adapter.OpSearchDevices, Impact: adapter.ImpactRead,
 				TargetGeneration: "gen-1",
 				RequestedGroup:   &ref,
 				Fields:           []adapter.DeviceField{adapter.DisplayName},
@@ -87,9 +91,13 @@ func TestAuthorizeServiceIntentValidatesSortOrder(t *testing.T) {
 	}
 }
 
-func TestAuthorizeServiceIntentAllowsRegisteredReadsAndBlocksWrites(t *testing.T) {
+func TestServiceDefaultPolicyAllowsRegisteredReadsAndBlocksWrites(t *testing.T) {
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{TargetGeneration: "gen-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, op := range []adapter.Operation{adapter.OpListPackages, adapter.OpGetAssignUasAutomatically, adapter.OpGetDBSize} {
-		if err := authorizeServiceIntent("gen-1", adapter.Intent{Operation: op, Impact: adapter.ImpactRead, TargetGeneration: "gen-1"}); err != nil {
+		if err := policy.Authorize(t.Context(), adapter.Intent{Operation: op, Impact: adapter.ImpactRead, TargetGeneration: "gen-1"}); err != nil {
 			t.Errorf("read op %s rejected: %v", op, err)
 		}
 	}
@@ -101,7 +109,7 @@ func TestAuthorizeServiceIntentAllowsRegisteredReadsAndBlocksWrites(t *testing.T
 		{adapter.OpDeletePolicy, adapter.ImpactDestructive},
 		{adapter.OpRunTask, adapter.ImpactExecute},
 	} {
-		if err := authorizeServiceIntent("gen-1", adapter.Intent{Operation: tc.op, Impact: tc.impact, TargetGeneration: "gen-1"}); err == nil {
+		if err := policy.Authorize(t.Context(), adapter.Intent{Operation: tc.op, Impact: tc.impact, TargetGeneration: "gen-1"}); err == nil {
 			t.Errorf("mutating op %s allowed under read-only service policy", tc.op)
 		}
 	}

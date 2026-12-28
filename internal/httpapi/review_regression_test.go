@@ -47,8 +47,10 @@ func TestReviewRegressions(t *testing.T) {
 			_, _ = w.Write([]byte(`{"PxgRetVal":{"type":"params","value":{"k":"v"}}}`))
 		case "/api/v1.0/HstAccessControl.FindRoles":
 			_, _ = w.Write([]byte(`{"strAccessor":"acc-roles","PxgRetVal":1}`))
+		case "/api/v1.0/ChunkAccessor.GetItemsCount":
+			_, _ = w.Write([]byte(`{"PxgRetVal":1}`))
 		case "/api/v1.0/ChunkAccessor.GetItemsChunk":
-			_, _ = w.Write([]byte(`{"pChunk":{"type":"params","value":{"KLCSP_ITERATOR_ARRAY":[{"type":"params","value":{"id":1,"name":"Admin"}}]}}}`))
+			_, _ = w.Write([]byte(`{"PxgRetVal":1,"pChunk":{"KLCSP_ITERATOR_ARRAY":[{"type":"params","value":{"id":1,"name":"Admin"}}]}}`))
 		case "/api/v1.0/ChunkAccessor.Release":
 			_, _ = w.Write([]byte(`{}`))
 		case "/api/v1.0/HstAccessControl.AddRole":
@@ -247,6 +249,26 @@ func TestReviewRegressions(t *testing.T) {
 		rec := do(rwH, http.MethodPost, "/v1/access/roles/find", `{"filter":"","fields_to_return":["id","name"]}`, "application/json", nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST /v1/access/roles/find: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		var page struct {
+			Count   int               `json:"count"`
+			Items   []json.RawMessage `json:"items"`
+			HasMore bool              `json:"has_more"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Count != 1 || len(page.Items) != 1 || page.HasMore {
+			t.Fatalf("unexpected materialized page: %s", rec.Body.String())
+		}
+		if bytes.Contains(rec.Body.Bytes(), []byte("acc-roles")) || bytes.Contains(rec.Body.Bytes(), []byte("Accessor")) {
+			t.Fatalf("leaked native handle: %s", rec.Body.String())
+		}
+		mu.Lock()
+		release := lastBody["/api/v1.0/ChunkAccessor.Release"]
+		mu.Unlock()
+		if release["strAccessor"] != "acc-roles" {
+			t.Fatalf("roles accessor not released: %v", release)
 		}
 	})
 

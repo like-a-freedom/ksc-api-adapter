@@ -3,14 +3,15 @@ package kscapiadapter
 import (
 	"context"
 	jsontext "encoding/json/jsontext"
+	"strings"
+
 	kscapi "github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
 	telemetry "github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
-	"strings"
 )
 
 func (t *Tasks) Get(ctx context.Context, taskID string) (kscapi.TaskSummary, error) {
 	var out kscapi.TaskSummary
-	err := t.client.runExtOp(ctx, OpGetTask, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTask(ctx, b, taskID)
 		return rerr
@@ -23,7 +24,7 @@ func (t *Tasks) Get(ctx context.Context, taskID string) (kscapi.TaskSummary, err
 
 func (t *Tasks) Stats(ctx context.Context, taskID string) (kscapi.TaskStatistics, error) {
 	var out kscapi.TaskStatistics
-	err := t.client.runExtOp(ctx, OpGetTaskStats, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskStatistics(ctx, b, taskID)
 		return rerr
@@ -35,38 +36,38 @@ func (t *Tasks) Stats(ctx context.Context, taskID string) (kscapi.TaskStatistics
 }
 
 func (t *Tasks) Run(ctx context.Context, taskID string) error {
-	return t.client.runExtOp(ctx, OpRunTask, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpRunTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.RunTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Suspend(ctx context.Context, taskID string) error {
-	return t.client.runExtOp(ctx, OpSuspendTask, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpSuspendTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.SuspendTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Resume(ctx context.Context, taskID string) error {
-	return t.client.runExtOp(ctx, OpResumeTask, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpResumeTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.ResumeTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Cancel(ctx context.Context, taskID string) error {
-	return t.client.runExtOp(ctx, OpCancelTask, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpCancelTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.CancelTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Delete(ctx context.Context, taskID string) error {
-	return t.client.runExtOp(ctx, OpDeleteTask, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpDeleteTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.DeleteTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) GroupID(ctx context.Context, taskID string) (int64, error) {
 	var id int64
-	err := t.client.runExtOp(ctx, OpGetTaskGroup, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskGroup, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		id, rerr = t.client.native.GetTaskGroup(ctx, b, taskID)
 		return rerr
@@ -79,7 +80,7 @@ func (t *Tasks) GroupID(ctx context.Context, taskID string) (int64, error) {
 
 func (t *Tasks) Export(ctx context.Context, taskID string) ([]byte, error) {
 	var out []byte
-	err := t.client.runExtOp(ctx, OpExportTask, ImpactRead, 1<<20, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpExportTask, 1<<20, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.ExportTask(ctx, b, taskID)
 		return rerr
@@ -93,14 +94,14 @@ func (t *Tasks) Export(ctx context.Context, taskID string) ([]byte, error) {
 // --- Policies ---
 
 func (t *Tasks) RequestStatistics(ctx context.Context, taskIDs []string) error {
-	return t.client.runExtOp(ctx, OpRequestTaskStatistics, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpRequestTaskStatistics, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.RequestTaskStatistics(ctx, b, taskIDs)
 	})
 }
 
 func (t *Tasks) GetByRevision(ctx context.Context, objID int64, revision int) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := t.client.runExtOp(ctx, OpGetTaskByRevision, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskByRevision, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskByRevision(ctx, b, objID, revision)
 		return rerr
@@ -112,14 +113,14 @@ func (t *Tasks) GetByRevision(ctx context.Context, objID int64, revision int) (m
 }
 
 func (t *Tasks) RestoreFromRevision(ctx context.Context, objID int64, revision int) error {
-	return t.client.runExtOp(ctx, OpRestoreTaskFromRevision, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpRestoreTaskFromRevision, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.RestoreTaskFromRevision(ctx, b, objID, revision)
 	})
 }
 
 func (t *Tasks) Import(ctx context.Context, blob []byte, extraData map[string]any) (kscapi.TaskImportResult, error) {
 	var out kscapi.TaskImportResult
-	err := t.client.runExtOp(ctx, OpImportTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpImportTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.ImportTask(ctx, b, blob, extraData)
 		return rerr
@@ -132,7 +133,7 @@ func (t *Tasks) Import(ctx context.Context, blob []byte, extraData map[string]an
 
 func (t *Tasks) CommitImport(ctx context.Context, importID string, commit bool) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpCommitImportedTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpCommitImportedTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.CommitImportedTask(ctx, b, importID, commit)
 		return rerr
@@ -145,7 +146,7 @@ func (t *Tasks) CommitImport(ctx context.Context, importID string, commit bool) 
 
 func (t *Tasks) GetHostTaskData(ctx context.Context, serverObjID, taskID string) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := t.client.runExtOp(ctx, OpGetHostTaskData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetHostTaskData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetHostTaskData(ctx, b, serverObjID, taskID)
 		return rerr
@@ -158,7 +159,7 @@ func (t *Tasks) GetHostTaskData(ctx context.Context, serverObjID, taskID string)
 
 func (t *Tasks) CreateHostTask(ctx context.Context, serverObjID string, data map[string]any) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpCreateHostTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpCreateHostTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.AddHostTask(ctx, b, serverObjID, data)
 		return rerr
@@ -170,26 +171,26 @@ func (t *Tasks) CreateHostTask(ctx context.Context, serverObjID string, data map
 }
 
 func (t *Tasks) UpdateHostTask(ctx context.Context, serverObjID, taskID string, data map[string]any) error {
-	return t.client.runExtOp(ctx, OpUpdateHostTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpUpdateHostTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.UpdateHostTask(ctx, b, serverObjID, taskID, data)
 	})
 }
 
 func (t *Tasks) DeleteHostTask(ctx context.Context, serverObjID, taskID string) error {
-	return t.client.runExtOp(ctx, OpDeleteHostTask, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpDeleteHostTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.DeleteHostTask(ctx, b, serverObjID, taskID)
 	})
 }
 
 func (t *Tasks) SetHostTaskStartEvent(ctx context.Context, serverObjID, taskID string, data map[string]any) error {
-	return t.client.runExtOp(ctx, OpSetHostTaskStartEvent, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpSetHostTaskStartEvent, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.SetHostTaskStartEvent(ctx, b, serverObjID, taskID, data)
 	})
 }
 
 func (t *Tasks) GetHostTaskStartEvent(ctx context.Context, serverObjID, taskID string) (kscapi.TaskStartEvent, error) {
 	var out kscapi.TaskStartEvent
-	err := t.client.runExtOp(ctx, OpGetHostTaskStartEvent, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetHostTaskStartEvent, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetHostTaskStartEvent(ctx, b, serverObjID, taskID)
 		return rerr
@@ -202,7 +203,7 @@ func (t *Tasks) GetHostTaskStartEvent(ctx context.Context, serverObjID, taskID s
 
 func (t *Tasks) Stats2(ctx context.Context, taskID string) (kscapi.TaskStatistics, error) {
 	var out kscapi.TaskStatistics
-	err := t.client.runExtOp(ctx, OpGetTaskStats2, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskStats2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskStatistics2(ctx, b, taskID)
 		return rerr
@@ -215,7 +216,7 @@ func (t *Tasks) Stats2(ctx context.Context, taskID string) (kscapi.TaskStatistic
 
 func (t *Tasks) HistoryIterator(ctx context.Context, req kscapi.TaskHistoryRequest) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpGetTaskHistory, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskHistory, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskHistoryIterator(ctx, b, req)
 		return rerr
@@ -228,7 +229,7 @@ func (t *Tasks) HistoryIterator(ctx context.Context, req kscapi.TaskHistoryReque
 
 func (t *Tasks) GetData(ctx context.Context, taskID string) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
-	err := t.client.runExtOp(ctx, OpGetTaskData, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskData, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskData(ctx, b, taskID)
 		return rerr
@@ -241,7 +242,7 @@ func (t *Tasks) GetData(ctx context.Context, taskID string) (map[string]jsontext
 
 func (t *Tasks) Create(ctx context.Context, data map[string]any) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpCreateTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpCreateTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.AddTask(ctx, b, data)
 		return rerr
@@ -253,7 +254,7 @@ func (t *Tasks) Create(ctx context.Context, data map[string]any) (string, error)
 }
 
 func (t *Tasks) Update(ctx context.Context, taskID string, data map[string]any) error {
-	return t.client.runExtOp(ctx, OpUpdateTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpUpdateTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.UpdateTask(ctx, b, taskID, data)
 	})
 }
@@ -262,20 +263,20 @@ func (t *Tasks) AddHost(ctx context.Context, taskID, hostName string) error {
 	if strings.TrimSpace(hostName) == "" {
 		return apiError(ErrInvalidRequest, "host_name is required", nil)
 	}
-	return t.client.runExtOp(ctx, OpAddHostToTask, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpAddHostToTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.AddHostToTask(ctx, b, taskID, hostName)
 	})
 }
 
 func (t *Tasks) SetStartEvent(ctx context.Context, taskID string, data map[string]any) error {
-	return t.client.runExtOp(ctx, OpSetTaskStartEvent, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpSetTaskStartEvent, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.SetTaskStartEvent(ctx, b, taskID, data)
 	})
 }
 
 func (t *Tasks) GetStartEvent(ctx context.Context, taskID string) (kscapi.TaskStartEvent, error) {
 	var out kscapi.TaskStartEvent
-	err := t.client.runExtOp(ctx, OpGetTaskStartEvent, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpGetTaskStartEvent, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetTaskStartEvent(ctx, b, taskID)
 		return rerr
@@ -295,7 +296,7 @@ func (t *Tasks) ListForDevice(ctx context.Context, ref DeviceRef) ([]string, err
 		return nil, err
 	}
 	var out []string
-	err = t.client.runExtOp(ctx, OpListDeviceTasks, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err = t.client.runExtOp(ctx, OpListDeviceTasks, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.GetAllTasksOfHost(ctx, b, "", hostName)
 		return rerr
@@ -308,7 +309,7 @@ func (t *Tasks) ListForDevice(ctx context.Context, ref DeviceRef) ([]string, err
 
 func (t *Tasks) ResolveID(ctx context.Context, prtsTaskID string) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpResolveTaskID, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpResolveTaskID, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.ResolveTaskID(ctx, b, prtsTaskID)
 		return rerr
@@ -321,7 +322,7 @@ func (t *Tasks) ResolveID(ctx context.Context, prtsTaskID string) (string, error
 
 func (t *Tasks) UpdateCredPasswords(ctx context.Context, req kscapi.UpdateCredPasswordsRequest) (string, error) {
 	var out string
-	err := t.client.runExtOp(ctx, OpUpdateCredPasswords, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := t.client.runExtOp(ctx, OpUpdateCredPasswords, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = t.client.native.UpdateCredPasswords(ctx, b, req)
 		return rerr
@@ -333,7 +334,28 @@ func (t *Tasks) UpdateCredPasswords(ctx context.Context, req kscapi.UpdateCredPa
 }
 
 func (t *Tasks) CancelCredUpdate(ctx context.Context, requestID string) error {
-	return t.client.runExtOp(ctx, OpCancelCredUpdate, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return t.client.runExtOp(ctx, OpCancelCredUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.CancelUpdateCredPasswords(ctx, b, requestID)
 	})
+}
+
+// RestoreTarget returns the current task that restoring a revision would overwrite.
+// The immutable snapshot's own ETag cannot detect changes to the current task.
+func (t *Tasks) RestoreTarget(ctx context.Context, objID int64, revision int) (kscapi.TaskSummary, error) {
+	snapshot, err := t.GetByRevision(ctx, objID, revision)
+	if err != nil {
+		return kscapi.TaskSummary{}, err
+	}
+	id, ok := kscapi.RevisionTaskID(snapshot)
+	if !ok {
+		return kscapi.TaskSummary{}, apiError(ErrConflict, "revision does not identify a current task", nil)
+	}
+	current, err := t.Get(ctx, id)
+	if err != nil {
+		return kscapi.TaskSummary{}, err
+	}
+	if current.ID != id {
+		return kscapi.TaskSummary{}, apiError(ErrConflict, "current task identity does not match the revision", nil)
+	}
+	return current, nil
 }

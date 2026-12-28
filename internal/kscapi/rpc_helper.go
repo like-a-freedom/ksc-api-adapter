@@ -6,10 +6,18 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
+// Individual native attempts belong to the enclosing facade operation.
+func rpcTrace(ctx context.Context) (context.Context, *telemetry.Trace) {
+	if trace := telemetry.From(ctx); trace != nil {
+		return ctx, trace
+	}
+	return telemetry.Start(ctx, nil)
+}
+
 // CallEnvelope invokes an allowlisted KSC OpenAPI v1.0 method and decodes its
 // Envelope (supporting standard PxgRetVal and allowNull policies).
 func (c *Client) CallEnvelope(ctx context.Context, budget *Budget, method string, payload any, decode func(Envelope) error) error {
-	ctx, trace := telemetry.Operation(ctx)
+	ctx, trace := rpcTrace(ctx)
 	_, err := c.call(ctx, budget, trace.ID, rpcRequest{
 		method:  method,
 		payload: payload,
@@ -21,7 +29,7 @@ func (c *Client) CallEnvelope(ctx context.Context, budget *Budget, method string
 // CallRaw invokes an allowlisted KSC OpenAPI v1.0 method whose response carries
 // top-level out-parameters instead of (or in addition to) PxgRetVal.
 func (c *Client) CallRaw(ctx context.Context, budget *Budget, method string, payload any, decodeRaw func([]byte) error) error {
-	ctx, trace := telemetry.Operation(ctx)
+	ctx, trace := rpcTrace(ctx)
 	_, err := c.call(ctx, budget, trace.ID, rpcRequest{
 		method:    method,
 		payload:   payload,
@@ -33,7 +41,7 @@ func (c *Client) CallRaw(ctx context.Context, budget *Budget, method string, pay
 // CallAck invokes an allowlisted KSC OpenAPI v1.0 method that returns an empty
 // acknowledgement object ({}).
 func (c *Client) CallAck(ctx context.Context, budget *Budget, method string, payload any) error {
-	ctx, trace := telemetry.Operation(ctx)
+	ctx, trace := rpcTrace(ctx)
 	_, err := c.call(ctx, budget, trace.ID, rpcRequest{
 		method:  method,
 		payload: payload,

@@ -215,7 +215,7 @@ func (h *Handler) serveCancelRecordNewPackage(w *responseWriter, r *http.Request
 		if err := h.client.Delivery().CancelRecordNewPackage(ctx, body.RequestID); err != nil {
 			return nil, 0, err
 		}
-		return map[string]any{"ok": true}, http.StatusCreated, nil
+		return map[string]any{"ok": true}, http.StatusOK, nil
 	})
 }
 
@@ -570,9 +570,11 @@ func (h *Handler) serveRenamePackagePreview(w *responseWriter, r *http.Request, 
 	var body struct {
 		NewName string `json:"new_name"`
 	}
-	h.serveWritePreview(w, r, requestID, "renamePackage", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, map[string]any{"ref": raw, "new_name": body.NewName})
+	if !h.decodeStrictBody(w, r, requestID, &body) {
+		return
+	}
+	desc, _ := adapter.LookupDescriptorByOpenAPIID("renamePackage")
+	h.writePreviewCtx(r.Context(), w, requestID, desc, "", nil, map[string]any{"ref": raw, "new_name": body.NewName}, nil, nil, nil)
 }
 
 func (h *Handler) serveGetPackageInfo3(w *responseWriter, r *http.Request, requestID string) {
@@ -737,7 +739,7 @@ func (h *Handler) serveChangeCreatePackage(w *responseWriter, r *http.Request, r
 		if err := h.client.Delivery().ChangeCreatePackage(ctx, body.ToCreate, body.NotToCreate, body.Params); err != nil {
 			return nil, 0, err
 		}
-		return map[string]any{"ok": true}, http.StatusCreated, nil
+		return map[string]any{"ok": true}, http.StatusOK, nil
 	})
 }
 
@@ -1101,11 +1103,6 @@ func (h *Handler) serveTrafficRestrictionDeletePreview(w *responseWriter, r *htt
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid traffic restriction id", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Delivery().TrafficRestrictions(r.Context())
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -1345,7 +1342,7 @@ func (h *Handler) serveCancelCreateExecutablePkg(w *responseWriter, r *http.Requ
 		if err := h.client.Delivery().CancelCreateExecutablePkg(ctx, body.RequestID); err != nil {
 			return nil, 0, err
 		}
-		return map[string]any{"ok": true}, http.StatusCreated, nil
+		return map[string]any{"ok": true}, http.StatusOK, nil
 	})
 }
 

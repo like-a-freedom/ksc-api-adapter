@@ -74,56 +74,6 @@ func (c *Client) buildGroupView(det kscapi.GroupDetails) (GroupView, error) {
 	return view, nil
 }
 
-func (c *Client) emitAudit(ctx context.Context, trace *telemetry.Trace, op Operation, impact Impact, refs []string, outcome Outcome, guarantee Guarantee, status int, errCode ErrorCode) {
-	if c.auditSink == nil {
-		return
-	}
-	ev := AuditEvent{
-		Time:        time.Now().UTC(),
-		RequestID:   trace.RequestID,
-		TraceID:     trace.RequestID,
-		OperationID: op,
-		Impact:      impact,
-		TargetRefs:  refs,
-		Outcome:     outcome,
-		Guarantee:   guarantee,
-		HTTPStatus:  status,
-		ErrorCode:   errCode,
-	}
-	_ = c.auditSink(ctx, ev)
-}
-
-func auditStatus(outcome Outcome, err error) (int, ErrorCode) {
-	if err == nil {
-		if outcome == OutcomeAccepted {
-			return 202, ""
-		}
-		return 200, ""
-	}
-	var apiErr *Error
-	if errors.As(err, &apiErr) {
-		switch apiErr.Code {
-		case ErrForbidden:
-			return 403, apiErr.Code
-		case ErrNotFound:
-			return 404, apiErr.Code
-		case ErrConflict:
-			return 409, apiErr.Code
-		case ErrPreconditionFailed:
-			return 412, apiErr.Code
-		case ErrPreconditionRequired:
-			return 428, apiErr.Code
-		case ErrInvalidRequest, ErrInvalidReference:
-			return 400, apiErr.Code
-		case ErrTimeout:
-			return 504, apiErr.Code
-		default:
-			return 502, apiErr.Code
-		}
-	}
-	return 502, ErrUpstreamError
-}
-
 // Get reads one group by root or child reference and returns its strong fp1: ETag.
 func (g *Groups) Get(ctx context.Context, ref GroupRef) (view GroupView, resultErr error) {
 	c, err := g.requireClient()
@@ -134,6 +84,7 @@ func (g *Groups) Get(ctx context.Context, ref GroupRef) (view GroupView, resultE
 		return GroupView{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	defer func() { completeRead(trace, CoverageComplete, 1, resultErr, nil) }()
 
 	opCtx, finish, err := c.begin(ctx)
@@ -175,6 +126,7 @@ func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (page GroupCh
 		return GroupChildrenPage{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	defer func() {
 		if page.Coverage == "" {
 			page.Coverage = CoverageUnknown
@@ -196,6 +148,10 @@ func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (page GroupCh
 	if err != nil {
 		return GroupChildrenPage{}, err
 	}
+	if err := c.authorize(opCtx, Intent{Operation: OpListGroupChildren, Impact: ImpactRead, TargetGeneration: c.generation, RequestedGroup: new(parentRef), ResolvedGroupID: new(parentID)}); err != nil {
+		return GroupChildrenPage{}, err
+	}
+
 	res, err := c.native.FindChildGroups(opCtx, budget, trace.ID, parentID, c.limits.MaxRows, 60)
 	if res.CleanupErr != nil {
 		page.Warnings = append(page.Warnings, Warning{Code: ErrCleanupFailed, Title: "KSC iterator cleanup could not be confirmed"})
@@ -231,14 +187,11 @@ func (g *Groups) Create(ctx context.Context, input CreateGroupInput) (out WriteO
 		return WriteOutcome[GroupView]{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	var refs []string
 	defer func() {
-		status, code := auditStatus(out.Outcome, resultErr)
-		outcome := out.Outcome
-		if outcome == "" {
-			outcome = OutcomeRejected
-		}
-		c.emitAudit(ctx, trace, OpCreateGroup, ImpactUpdate, refs, outcome, GuaranteeVerified, status, code)
+		out.Race = coreWriteRace(out.Operation)
+		c.auditWrite(ctx, trace, OpCreateGroup, refs, out.Outcome, out.Guarantee, resultErr)
 	}()
 
 	if err := c.authorize(ctx, Intent{Operation: OpCreateGroup, Impact: ImpactUpdate, TargetGeneration: c.generation}); err != nil {
@@ -259,17 +212,27 @@ func (g *Groups) Create(ctx context.Context, input CreateGroupInput) (out WriteO
 	if err != nil {
 		return WriteOutcome[GroupView]{}, err
 	}
+	if err := c.authorize(opCtx, Intent{Operation: OpCreateGroup, Impact: ImpactUpdate, TargetGeneration: c.generation, RequestedGroup: new(input.ParentRef), ResolvedGroupID: new(parentID)}); err != nil {
+		return WriteOutcome[GroupView]{}, err
+	}
+
 	id, err := c.native.AddGroup(opCtx, budget, trace.ID, parentID, input.Name)
 	if err != nil {
+		if coreWriteUncertain(err) {
+			return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), err)
+		}
 		return WriteOutcome[GroupView]{}, upstreamError("could not create group", err)
 	}
 	det, err := c.native.GetGroupDetails(opCtx, budget, trace.ID, id)
 	if err != nil {
-		return WriteOutcome[GroupView]{}, upstreamError("created group could not be reread", err)
+		return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), err)
+	}
+	if det.Name != input.Name || det.ParentID != parentID {
+		return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), nil)
 	}
 	view, err := c.buildGroupView(det)
 	if err != nil {
-		return WriteOutcome[GroupView]{}, err
+		return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), err)
 	}
 	refs = append(refs, view.Ref.String())
 	return WriteOutcome[GroupView]{
@@ -291,17 +254,17 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 		return WriteOutcome[GroupView]{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	refs := []string{ref.String()}
 	defer func() {
-		status, code := auditStatus(out.Outcome, resultErr)
-		outcome := out.Outcome
-		if outcome == "" {
-			outcome = OutcomeRejected
-		}
-		c.emitAudit(ctx, trace, OpUpdateGroup, ImpactUpdate, refs, outcome, GuaranteeVerified, status, code)
+		out.Race = coreWriteRace(out.Operation)
+		c.auditWrite(ctx, trace, OpUpdateGroup, refs, out.Outcome, out.Guarantee, resultErr)
 	}()
 
 	if err := c.authorize(ctx, Intent{Operation: OpUpdateGroup, Impact: ImpactUpdate, TargetGeneration: c.generation}); err != nil {
+		return WriteOutcome[GroupView]{}, err
+	}
+	if err := c.requireWriteETag(OpUpdateGroup, opts.IfMatch); err != nil {
 		return WriteOutcome[GroupView]{}, err
 	}
 	if ref.IsZero() || strings.TrimSpace(input.Name) == "" {
@@ -318,6 +281,10 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 	if err != nil {
 		return WriteOutcome[GroupView]{}, err
 	}
+	if err := c.authorize(opCtx, Intent{Operation: OpUpdateGroup, Impact: ImpactUpdate, TargetGeneration: c.generation, RequestedGroup: new(ref), ResolvedGroupID: new(groupID)}); err != nil {
+		return WriteOutcome[GroupView]{}, err
+	}
+
 	before, err := c.native.GetGroupDetails(opCtx, budget, trace.ID, groupID)
 	if err != nil {
 		return WriteOutcome[GroupView]{}, upstreamError("could not read group before update", err)
@@ -330,15 +297,21 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 		return WriteOutcome[GroupView]{}, apiError(ErrPreconditionFailed, "group state changed since last read", nil)
 	}
 	if err := c.native.UpdateGroup(opCtx, budget, trace.ID, groupID, input.Name); err != nil {
+		if coreWriteUncertain(err) {
+			return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), err)
+		}
 		return WriteOutcome[GroupView]{}, upstreamError("could not update group", err)
 	}
 	after, err := c.native.GetGroupDetails(opCtx, budget, trace.ID, groupID)
 	if err != nil {
-		return WriteOutcome[GroupView]{}, upstreamError("updated group could not be reread", err)
+		return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), err)
+	}
+	if after.Name != input.Name || after.ParentID != before.ParentID {
+		return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), nil)
 	}
 	view, err := c.buildGroupView(after)
 	if err != nil {
-		return WriteOutcome[GroupView]{}, err
+		return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), err)
 	}
 	view.Ref = ref
 	return WriteOutcome[GroupView]{
@@ -361,17 +334,17 @@ func (g *Groups) Delete(ctx context.Context, ref GroupRef, opts WriteOptions) (o
 		return WriteOutcome[GroupView]{}, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	refs := []string{ref.String()}
 	defer func() {
-		status, code := auditStatus(out.Outcome, resultErr)
-		outcome := out.Outcome
-		if outcome == "" {
-			outcome = OutcomeRejected
-		}
-		c.emitAudit(ctx, trace, OpDeleteGroup, ImpactDestructive, refs, outcome, GuaranteeVerified, status, code)
+		out.Race = coreWriteRace(out.Operation)
+		c.auditWrite(ctx, trace, OpDeleteGroup, refs, out.Outcome, out.Guarantee, resultErr)
 	}()
 
 	if err := c.authorize(ctx, Intent{Operation: OpDeleteGroup, Impact: ImpactDestructive, TargetGeneration: c.generation}); err != nil {
+		return WriteOutcome[GroupView]{}, err
+	}
+	if err := c.requireWriteETag(OpDeleteGroup, opts.IfMatch); err != nil {
 		return WriteOutcome[GroupView]{}, err
 	}
 	if ref.IsZero() {
@@ -409,6 +382,9 @@ func (g *Groups) Delete(ctx context.Context, ref GroupRef, opts WriteOptions) (o
 		defer finish()
 
 		budget := c.budget()
+		if err := c.authorize(opCtx, Intent{Operation: OpDeleteGroup, Impact: ImpactDestructive, TargetGeneration: c.generation, RequestedGroup: new(ref), ResolvedGroupID: new(childID)}); err != nil {
+			return err
+		}
 		before, err := c.native.GetGroupDetails(opCtx, budget, trace.ID, childID)
 		if err != nil {
 			return upstreamError("could not read group before delete", err)
@@ -420,16 +396,19 @@ func (g *Groups) Delete(ctx context.Context, ref GroupRef, opts WriteOptions) (o
 		if !opts.IfMatch.IsZero() && !opts.IfMatch.Equal(currentETag) {
 			return apiError(ErrPreconditionFailed, "group state changed since last read", nil)
 		}
-		actionGUID, sessionID, err = c.native.StartRemoveGroup(opCtx, budget, trace.ID, childID)
+		actionGUID, sessionID, runner, err = c.native.StartRemoveGroupOnRunner(opCtx, budget, trace.ID, childID)
 		if err != nil {
 			return upstreamError("could not start group deletion", err)
 		}
-		runner = c.native.NewAsyncActionRunner()
 		return nil
 	}(); err != nil {
+		if coreWriteUncertain(err) {
+			return uncertainCoreWrite[GroupView](OpDeleteGroup, "/v1/groups/"+ref.String(), err)
+		}
 		return WriteOutcome[GroupView]{}, err
 	}
 
+	defer runner.Close()
 	res, err := runner.Poll(asyncCtx, sessionID, actionGUID, nil)
 	if err != nil {
 		return WriteOutcome[GroupView]{
@@ -456,4 +435,33 @@ func (g *Groups) Delete(ctx context.Context, ref GroupRef, opts WriteOptions) (o
 		Outcome:   OutcomeSucceeded,
 		Guarantee: GuaranteeVerified,
 	}, nil
+}
+
+func (c *Client) requiresWriteETag(op Operation) bool {
+	desc, ok := LookupDescriptor(op)
+	return ok && c.capabilities.RequiresIfMatch(desc)
+}
+func (c *Client) requireWriteETag(op Operation, tag ETag) error {
+	if c.requiresWriteETag(op) && tag.IsZero() {
+		return apiError(ErrPreconditionRequired, "If-Match is required", nil)
+	}
+	return nil
+}
+
+// uncertainCoreWrite preserves the dispatch boundary when the native reply was lost.
+func uncertainCoreWrite[T any](op Operation, href string, err error) (WriteOutcome[T], error) {
+	return WriteOutcome[T]{Operation: op, Outcome: OutcomeUnknown, Reconcile: &ReconcileHint{Method: "GET", Href: href}}, apiError(ErrOutcomeUnknown, "write outcome could not be confirmed", err)
+}
+func coreWriteUncertain(err error) bool {
+	var transport *kscapi.TransportError
+	return errors.As(err, &transport) && transport.ReplayUnsafe && transport.PxgError == nil
+}
+
+// Fingerprints detect stale reads but cannot make the native write conditional.
+func coreWriteRace(op Operation) string {
+	desc, ok := LookupDescriptor(op)
+	if ok && desc.Precondition == PreconditionFingerprint {
+		return "possible"
+	}
+	return ""
 }

@@ -56,6 +56,7 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
 		TargetGeneration:  "live-w1",
 		AllowedImpacts:    []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactDestructive},
+		AllowOperations:   []string{"groups.child.*"},
 		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
 	})
 	if err != nil {
@@ -76,8 +77,8 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 		Credentials: func(context.Context) (adapter.Credentials, error) {
 			return adapter.PasswordCredentials(account, password), nil
 		},
-		Authorize: policy.Authorize,
-		Limits:    adapter.Limits{Timeout: 15 * time.Second},
+		CapabilityPolicy: policy,
+		Limits:           adapter.Limits{Timeout: 15 * time.Second},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +136,24 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 	managedRef := rootsResp.Items[0].Ref
 
 	// 2. Preview create
-	parentName := fmt.Sprintf("w1-http-parent-%d", time.Now().UnixNano())
+	parentName := fmt.Sprintf("adapter-http-parent-%d", time.Now().UnixNano())
+	// On an assertion failure, reread and remove only this test's named empty groups.
+	cleanup := func(ref, name string) {
+		path := "/v1/groups/" + ref
+		read := do(http.MethodGet, path, "", nil)
+		if read.Code == http.StatusNotFound {
+			return
+		}
+		var group adapter.GroupView
+		if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &group) != nil ||
+			(group.Name != name && group.Name != name+"-renamed") || group.ETag == "" {
+			t.Errorf("cannot verify disposable group %q before cleanup", name)
+			return
+		}
+		if result := do(http.MethodDelete, path, "", map[string]string{"If-Match": group.ETag}); result.Code != http.StatusOK {
+			t.Errorf("clean up disposable group %q: HTTP %d", name, result.Code)
+		}
+	}
 	prev := do(http.MethodPost, "/v1/groups/preview", fmt.Sprintf(`{"parent_ref":%q,"name":%q}`, managedRef, parentName), nil)
 	if prev.Code != http.StatusOK || !strings.Contains(prev.Body.String(), `"would_be_allowed":true`) {
 		t.Fatalf("preview create: %d %s", prev.Code, prev.Body.String())
@@ -151,8 +169,11 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 			Ref string `json:"ref"`
 		} `json:"resource"`
 	}
-	_ = json.Unmarshal(cParent.Body.Bytes(), &pResp)
+	if err := json.Unmarshal(cParent.Body.Bytes(), &pResp); err != nil || pResp.Resource.Ref == "" {
+		t.Fatal("missing parent reference")
+	}
 	parentRef := pResp.Resource.Ref
+	defer cleanup(parentRef, parentName)
 	parentETag := cParent.Header().Get("ETag")
 
 	// 4. Stale If-Match -> 412
@@ -171,7 +192,7 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 	parentETag = rUpd.Header().Get("ETag")
 
 	// 6. Create child -> DELETE parent must return 409 Conflict
-	cChild := do(http.MethodPost, "/v1/groups", fmt.Sprintf(`{"parent_ref":%q,"name":"child"}`, parentRef), nil)
+	cChild := do(http.MethodPost, "/v1/groups", fmt.Sprintf(`{"parent_ref":%q,"name":%q}`, parentRef, parentName+"-child"), nil)
 	if cChild.Code != http.StatusCreated {
 		t.Fatalf("create child: %d %s", cChild.Code, cChild.Body.String())
 	}
@@ -180,8 +201,11 @@ func TestLiveGroupsDevicesHTTPGroupsAcceptance(t *testing.T) {
 			Ref string `json:"ref"`
 		} `json:"resource"`
 	}
-	_ = json.Unmarshal(cChild.Body.Bytes(), &cResp)
+	if err := json.Unmarshal(cChild.Body.Bytes(), &cResp); err != nil || cResp.Resource.Ref == "" {
+		t.Fatal("missing child reference")
+	}
 	childRef := cResp.Resource.Ref
+	defer cleanup(childRef, parentName+"-child")
 	childETag := cChild.Header().Get("ETag")
 
 	r409 := do(http.MethodDelete, "/v1/groups/"+parentRef, "", map[string]string{"If-Match": parentETag})

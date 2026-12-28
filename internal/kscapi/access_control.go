@@ -336,8 +336,10 @@ type AccessAccount struct {
 
 // AccessorHandle represents an accessor handle returned by FindRoles / FindTrustees / FindSlaveServers.
 type AccessorHandle struct {
-	Count    int64
-	Accessor string
+	Count    int64            `json:"count"`
+	Accessor string           `json:"-"`
+	Items    []jsontext.Value `json:"items"`
+	HasMore  bool             `json:"has_more"`
 }
 
 // TotpGlobalConfig represents TotpGlobalSettings.GetTotpGlobalSettings output.

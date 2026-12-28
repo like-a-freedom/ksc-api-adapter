@@ -242,7 +242,7 @@ func serverMethodPolicies() map[string]methodPolicy {
 		MethodUserDevGetDevicesExtraData:       {allowNull: true},
 		MethodUserDevGetSafeBrowserAutoinstall: {},
 		MethodUserDevSetSafeBrowserAutoinstall: {replayUnsafe: true, ackOnly: true},
-		MethodUserDevSspLoginAllowed:           {ackOnly: true},
+		MethodUserDevSspLoginAllowed:           {replayUnsafe: true, ackOnly: true},
 		MethodUserDevGenerateQRCodeMulti:       {replayUnsafe: true},
 		MethodUserDevGetJournalRecords2:        {allowNull: true},
 		MethodUserDevGetJournalCommandResult:   {allowNull: true},

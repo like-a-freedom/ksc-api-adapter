@@ -139,7 +139,7 @@ func TaskClosureDescriptors() []OperationDescriptor {
 		readDesc(OpGetTaskStartEvent, "getTaskStartEvent", "Tasks.GetTaskStartEvent"),
 		readDesc(OpListDeviceTasks, "listDeviceTasks", "Tasks.GetAllTasksOfHost"),
 		readDesc(OpResolveTaskID, "resolveTaskId", "Tasks.ResolveTaskId"),
-		execDesc(OpUpdateCredPasswords, "updateTaskCredPasswords", DurationBounded, "Tasks.UpdateCredPasswords"),
+		withWriteOnlySecrets(execDesc(OpUpdateCredPasswords, "updateTaskCredPasswords", DurationBounded, "Tasks.UpdateCredPasswords")),
 		execDesc(OpCancelCredUpdate, "cancelTaskCredUpdate", DurationBounded, "Tasks.CancelUpdateCredPasswords"),
 	}
 	out := make([]OperationDescriptor, len(raw))

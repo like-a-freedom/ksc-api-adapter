@@ -2,41 +2,43 @@ package kscapiadapter
 
 import "sync"
 
-var (
-	descRegistryMu sync.RWMutex
-	extraDescFuncs []func() []OperationDescriptor
-)
-
-func registerDescriptors(fn func() []OperationDescriptor) {
-	descRegistryMu.Lock()
-	defer descRegistryMu.Unlock()
-	extraDescFuncs = append(extraDescFuncs, fn)
+// The registry is built once. Its slices and indexes never escape the package.
+type descriptorIndex struct {
+	all       []OperationDescriptor
+	byID      map[Operation]int
+	byOpenAPI map[string]int
 }
 
-func init() {
-	registerDescriptors(TagsRulesDescriptors)
-	registerDescriptors(NetworkRulesDescriptors)
-	registerDescriptors(TasksEventsPolicyDescriptors)
-	registerDescriptors(TaskClosureDescriptors)
-	registerDescriptors(PolicyClosureDescriptors)
-	registerDescriptors(EventClosureDescriptors)
-	registerDescriptors(DeliveryClosureDescriptors)
-	registerDescriptors(AccessClosureDescriptors)
-	registerDescriptors(ServerClosureDescriptors)
-	registerDescriptors(GroupRemainderDescriptors)
-	registerDescriptors(DeliveryAccessDescriptors)
-	registerDescriptors(ServerDescriptors)
-}
+var descriptors = sync.OnceValue(func() descriptorIndex {
+	idx := descriptorIndex{byID: make(map[Operation]int), byOpenAPI: make(map[string]int)}
+	for _, domain := range []func() []OperationDescriptor{
+		BaselineDescriptors, CoreDescriptors, TagsRulesDescriptors, NetworkRulesDescriptors,
+		TasksEventsPolicyDescriptors, TaskClosureDescriptors, PolicyClosureDescriptors,
+		EventClosureDescriptors, DeliveryClosureDescriptors, AccessClosureDescriptors,
+		ServerClosureDescriptors, GroupRemainderDescriptors, DeliveryAccessDescriptors, ServerDescriptors,
+	} {
+		for _, d := range domain() {
+			if err := d.Validate(); err != nil {
+				panic("invalid operation descriptor " + string(d.ID) + ": " + err.Error())
+			}
+			_, duplicateID := idx.byID[d.ID]
+			_, duplicateRoute := idx.byOpenAPI[d.OpenAPIOperationID]
+			if duplicateID || duplicateRoute {
+				panic("duplicate operation descriptor " + string(d.ID))
+			}
+			idx.byID[d.ID], idx.byOpenAPI[d.OpenAPIOperationID] = len(idx.all), len(idx.all)
+			idx.all = append(idx.all, d)
+		}
+	}
+	return idx
+})
 
-// AllDescriptors returns cloned descriptors for baseline, core groups-and-devices, and every
-// registered domain batch.
+// AllDescriptors returns an independent snapshot in domain order.
 func AllDescriptors() []OperationDescriptor {
-	out := append(BaselineDescriptors(), CoreDescriptors()...)
-	descRegistryMu.RLock()
-	fns := append([]func() []OperationDescriptor(nil), extraDescFuncs...)
-	descRegistryMu.RUnlock()
-	for _, fn := range fns {
-		out = append(out, fn()...)
+	all := descriptors().all
+	out := make([]OperationDescriptor, len(all))
+	for i, d := range all {
+		out[i] = d.Clone()
 	}
 	return out
 }
@@ -44,23 +46,22 @@ func AllDescriptors() []OperationDescriptor {
 // AllDescriptors returns all registered operation descriptors for this client.
 func (c *Client) AllDescriptors() []OperationDescriptor { return AllDescriptors() }
 
-// LookupDescriptor resolves any registered descriptor by its canonical dotted Operation ID.
+// LookupDescriptor resolves a canonical dotted operation ID.
 func LookupDescriptor(op Operation) (OperationDescriptor, bool) {
-	for _, d := range AllDescriptors() {
-		if d.ID == op {
-			return d, true
-		}
+	idx := descriptors()
+	i, ok := idx.byID[op]
+	if !ok {
+		return OperationDescriptor{}, false
 	}
-	return OperationDescriptor{}, false
+	return idx.all[i].Clone(), true
 }
 
-// LookupDescriptorByOpenAPIID resolves any registered descriptor by its
-// camelCase OpenAPI operationId.
+// LookupDescriptorByOpenAPIID resolves a camelCase OpenAPI operationId.
 func LookupDescriptorByOpenAPIID(openAPIID string) (OperationDescriptor, bool) {
-	for _, d := range AllDescriptors() {
-		if d.OpenAPIOperationID == openAPIID {
-			return d, true
-		}
+	idx := descriptors()
+	i, ok := idx.byOpenAPI[openAPIID]
+	if !ok {
+		return OperationDescriptor{}, false
 	}
-	return OperationDescriptor{}, false
+	return idx.all[i].Clone(), true
 }

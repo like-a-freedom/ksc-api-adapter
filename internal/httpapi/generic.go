@@ -11,7 +11,7 @@ func (h *Handler) serveMutateNoRef(w *responseWriter, r *http.Request, requestID
 	desc, _ := adapter.LookupDescriptorByOpenAPIID(openAPIID)
 	executeWritePipeline(w, r, requestID, "", WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			if err := fn(ctx); err != nil {
 				return nil, "", "", "", nil, 0, err

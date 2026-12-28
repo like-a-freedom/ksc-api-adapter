@@ -73,6 +73,7 @@ type AcceptedOperation struct {
 	Outcome    Outcome       `json:"outcome"`
 	Guarantee  Guarantee     `json:"guarantee"`
 	Location   string        `json:"location"`
+	Race       string        `json:"race,omitempty"`
 	RunRef     string        `json:"run_ref,omitempty"`
 	RetryAfter time.Duration `json:"-"`
 	Warnings   []Warning     `json:"warnings,omitempty"`

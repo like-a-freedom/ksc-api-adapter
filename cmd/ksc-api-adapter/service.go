@@ -14,7 +14,10 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/secretfile"
 )
 
-func loadService(ctx context.Context, cfg config.FileConfig, limits adapter.Limits) (*adapter.Client, string, tls.Certificate, error) {
+func loadService(ctx context.Context, cfg config.FileConfig, limits adapter.Limits, capabilities *adapter.CapabilityPolicy) (*adapter.Client, string, tls.Certificate, error) {
+	if capabilities == nil {
+		return nil, "", tls.Certificate{}, errors.New("service requires a capability policy")
+	}
 	policy := secretfile.RuntimePolicy()
 	operatorToken, _, err := readServiceSecret(ctx, cfg.BearerTokenFile, policy)
 	if err != nil {
@@ -55,10 +58,8 @@ func loadService(ctx context.Context, cfg config.FileConfig, limits adapter.Limi
 		Credentials: func(context.Context) (adapter.Credentials, error) {
 			return credentials, nil
 		},
-		Authorize: func(_ context.Context, intent adapter.Intent) error {
-			return authorizeServiceIntent(cfg.TargetGeneration, intent)
-		},
-		Limits: limits,
+		Authorize: validateServiceScope,
+		Limits:    limits, CapabilityPolicy: capabilities, AsyncMaxInFlight: cfg.Limits.Effective().AsyncMaxInFlight,
 	})
 	if err != nil {
 		return nil, "", tls.Certificate{}, fmt.Errorf("create KSC client: %w", err)
@@ -100,10 +101,8 @@ func loadKSCTrust(ctx context.Context, caFile string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-func authorizeServiceIntent(targetGeneration string, intent adapter.Intent) error {
-	if intent.TargetGeneration != targetGeneration {
-		return errors.New("target is outside the configured service policy")
-	}
+// The client applies capability switches first. This callback checks the projection and scope.
+func validateServiceScope(_ context.Context, intent adapter.Intent) error {
 	switch intent.Operation {
 	case adapter.OpListGroupRoots:
 		if intent.Filter != nil || intent.RequestedGroup != nil || len(intent.Fields) != 0 {
@@ -130,9 +129,9 @@ func authorizeServiceIntent(targetGeneration string, intent adapter.Intent) erro
 		}
 		return nil
 	default:
-		if desc, ok := adapter.LookupDescriptor(intent.Operation); ok && desc.Impact == adapter.ImpactRead && intent.Impact == adapter.ImpactRead {
+		if desc, ok := adapter.LookupDescriptor(intent.Operation); ok && desc.Impact == intent.Impact {
 			return nil
 		}
-		return errors.New("operation is outside the configured read-only service policy")
+		return errors.New("operation is outside the configured service policy")
 	}
 }

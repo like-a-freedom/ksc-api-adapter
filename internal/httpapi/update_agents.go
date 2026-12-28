@@ -20,11 +20,6 @@ func (h *Handler) serveUpdateAgentsAutoAssignGet(w *responseWriter, r *http.Requ
 		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_request", "Read request does not accept a body", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	enabled, err := h.client.Delivery().UpdateAgentsAutoAssign(r.Context())
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -38,16 +33,11 @@ func (h *Handler) serveUpdateAgentsAutoAssignPreview(w *responseWriter, r *http.
 	var req struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if r.ContentLength > 0 {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 		if !h.decodeStrictBody(w, r, requestID, &req) {
 			return
 		}
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	enabled, err := h.client.Delivery().UpdateAgentsAutoAssign(r.Context())
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -72,12 +62,6 @@ func (h *Handler) serveUpdateAgentsAutoAssignSet(w *responseWriter, r *http.Requ
 	var req struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if policy := h.effectivePolicy(); policy != nil {
-		if err := policy.Authorize(r.Context(), adapter.Intent{Operation: desc.ID, Impact: desc.Impact, TargetGeneration: h.client.TargetGeneration(), TargetCount: 1}); err != nil {
-			WriteProblem(w, http.StatusForbidden, string(adapter.ErrForbidden), "Operation is disabled by policy", requestID, "", nil)
-			return
-		}
-	}
 	if !h.decodeStrictBody(w, r, requestID, &req) {
 		return
 	}
@@ -87,7 +71,7 @@ func (h *Handler) serveUpdateAgentsAutoAssignSet(w *responseWriter, r *http.Requ
 	}
 	executeWritePipeline(w, r, requestID, "", WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		Resolve: func(ctx context.Context, _ string) (adapter.ETag, error) {
 			enabled, err := h.client.Delivery().UpdateAgentsAutoAssign(ctx)
 			if err != nil {

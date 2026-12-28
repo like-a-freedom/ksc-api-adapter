@@ -33,7 +33,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) (resultErr e
 	}
 	logger := serviceLogger(stderr, options.debug)
 	limits := cfg.Limits.Effective()
-	client, operatorToken, keyPair, err := loadService(ctx, cfg, limits.Client)
+	policy, err := cfg.Policy.ToCapabilityPolicy(cfg.TargetGeneration)
+	if err != nil {
+		return fmt.Errorf("load capability policy: %w", err)
+	}
+	client, operatorToken, keyPair, err := loadService(ctx, cfg, limits.Client, policy)
 	if err != nil {
 		return err
 	}
@@ -44,14 +48,10 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) (resultErr e
 		}
 		logger.InfoContext(cleanupCtx, "service_stopped", "failed", resultErr != nil, "trace_id", trace.TraceID(), "request_id", trace.RequestID, "cleanup", trace.Cleanup, "rpc_count", trace.RPCs)
 	}()
-	policy, err := cfg.Policy.ToCapabilityPolicy(cfg.TargetGeneration)
-	if err != nil {
-		return fmt.Errorf("load capability policy: %w", err)
-	}
 	var auditSink *audit.FileSink
 	var auditFunc func(context.Context, adapter.AuditEvent) error
 	if cfg.AuditLogFile != "" {
-		auditSink, err = audit.OpenFileSink(cfg.AuditLogFile)
+		auditSink, err = audit.OpenFileSink(cfg.AuditLogFile, options.path, cfg.TLSCertFile, cfg.TLSKeyFile, cfg.BearerTokenFile, cfg.ReferenceKeyFile, cfg.KSC.PasswordFile, cfg.KSC.CAFile)
 		if err != nil {
 			return fmt.Errorf("open audit log: %w", err)
 		}
@@ -80,7 +80,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) (resultErr e
 		}
 	}
 	handler, err := httpapi.NewHandler(httpapi.HandlerConfig{
-		Client: client, BearerToken: operatorToken, MaxInFlight: 1, MaxQueue: limits.MaxQueue,
+		Client: client, BearerToken: operatorToken, MaxInFlight: 1, AsyncMaxInFlight: limits.AsyncMaxInFlight, MaxQueue: limits.MaxQueue,
 		Policy: policy, AuditSink: auditFunc, KSCAccount: cfg.KSC.Account,
 		AsyncActionMaxWait: limits.AsyncActionMaxWait, CleanupTimeout: limits.Client.CleanupTimeout,
 		Logger: logger,

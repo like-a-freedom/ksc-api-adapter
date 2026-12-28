@@ -84,3 +84,8 @@ func withPrecondition(d OperationDescriptor, mode PreconditionMode) OperationDes
 	d.Precondition = mode
 	return d
 }
+
+func withWriteOnlySecrets(d OperationDescriptor) OperationDescriptor {
+	d.Secrets = SecretsWriteOnly
+	return d
+}

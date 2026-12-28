@@ -1,7 +1,7 @@
 package kscapi
 
 // deliveryMethodPolicies returns transport allowlist policies for all 160 delivery
-// Delivery methods, ready for registerMethodPolicies() in registry.go.
+// Delivery methods.
 // 62 replay-safe reads, 98 replay-unsafe mutations/async/handle operations.
 func deliveryMethodPolicies() map[string]methodPolicy {
 	return map[string]methodPolicy{

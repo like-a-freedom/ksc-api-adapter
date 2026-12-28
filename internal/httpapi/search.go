@@ -24,11 +24,6 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 		return
 	}
 	// Bound concurrent body buffering and decoding as well as native work.
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	var input searchRequest
 	if err := h.decodeSearch(r.Context(), w.ResponseWriter, r, &input); err != nil {
 		if ctxErr := r.Context().Err(); ctxErr != nil {

@@ -122,7 +122,7 @@ func (h *Handler) serveFindSlaveServers(w *responseWriter, r *http.Request, requ
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Topology().FindSlaveServers(ctx, body.Filter, body.FieldsToReturn, body.FieldsToOrder, body.Params, body.MaxLifeTime)
 	})
 }
@@ -273,7 +273,7 @@ func (h *Handler) serveGetGroupSyncHostsInfo(w *responseWriter, r *http.Request,
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
-	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Topology().GetGroupSyncHostsInfo(ctx, refID, body.FieldsToReturn, body.FieldsToOrder, body.LifeTime)
 	})
 }

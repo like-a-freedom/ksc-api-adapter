@@ -64,11 +64,6 @@ func (h *Handler) serveHWInvRulesGet(w *responseWriter, r *http.Request, request
 		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_request", "Read request does not accept a body", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	out, err := h.client.Inventory().HardwareRules(r.Context())
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -94,11 +89,6 @@ func (h *Handler) serveDeviceInvProductsList(w *responseWriter, r *http.Request,
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Inventory().DeviceProducts(r.Context(), ref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
@@ -118,11 +108,6 @@ func (h *Handler) serveDeviceInvPatchesList(w *responseWriter, r *http.Request, 
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
 	items, err := h.client.Inventory().DevicePatches(r.Context(), ref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)

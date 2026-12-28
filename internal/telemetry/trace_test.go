@@ -16,6 +16,10 @@ func TestOperationOwnsTraceThroughDetachedCleanup(t *testing.T) {
 	}
 	owner.Record(operation, Attempt{Cleanup: true, Failed: true})
 	owner.Record(operation, Attempt{Cleanup: true})
+	owner.EndOperation()
+	if _, next := Operation(ctx); next != owner {
+		t.Fatal("sequential operation lost request trace")
+	}
 	if owner.RPCs != 2 || owner.Cleanup != "unconfirmed" {
 		t.Error("later cleanup erased an earlier unconfirmed result")
 	}

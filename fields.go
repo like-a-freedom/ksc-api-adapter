@@ -120,6 +120,7 @@ func (d *Devices) DescribeFields(ctx context.Context, q FieldQuery) (page FieldP
 		return page, apiError(ErrInvalidRequest, "context is required", nil)
 	}
 	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
 	page.Coverage = CoverageUnknown
 	defer func() { completeRead(trace, page.Coverage, len(page.Items), resultErr, nil) }()
 	if !utf8.ValidString(string(q.Name)) || utf8.RuneCountInString(string(q.Name)) > 64 {

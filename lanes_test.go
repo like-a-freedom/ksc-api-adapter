@@ -27,8 +27,8 @@ func TestClientTwoLaneIsolationAndDescriptors(t *testing.T) {
 	defer func() { _ = client.Close(context.Background()) }()
 
 	descs := client.Descriptors()
-	if len(descs) != 4 {
-		t.Fatalf("len(Descriptors()) = %d, want 4", len(descs))
+	if len(descs) != len(AllDescriptors()) || len(descs) <= 4 {
+		t.Fatalf("incomplete descriptor registry: %d", len(descs))
 	}
 
 	// Acquire the async lane and hold it while an ordinary lane operation succeeds immediately.

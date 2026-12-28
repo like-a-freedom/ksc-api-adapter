@@ -520,7 +520,7 @@ func DecodeProtectedPasswordEnvelope(env Envelope) (ProtectedPassword, error) {
 
 // DecodeTaskSummaryEnvelope decodes Tasks.GetTask.
 func DecodeTaskSummaryEnvelope(env Envelope) (TaskSummary, error) {
-	m, err := taskDecodeObject(env.PxgRetVal)
+	m, err := taskUnwrapParamsOrObject(env.PxgRetVal)
 	if err != nil {
 		return TaskSummary{}, err
 	}
@@ -562,7 +562,7 @@ func DecodeTaskSummaryEnvelope(env Envelope) (TaskSummary, error) {
 
 // DecodeTaskStatisticsEnvelope decodes Tasks.GetTaskStatistics and Tasks.GetTaskStatistics2.
 func DecodeTaskStatisticsEnvelope(env Envelope) (TaskStatistics, error) {
-	m, err := taskDecodeObject(env.PxgRetVal)
+	m, err := taskUnwrapParamsOrObject(env.PxgRetVal)
 	if err != nil {
 		return TaskStatistics{}, err
 	}
@@ -616,7 +616,7 @@ func DecodeTaskStatisticsEnvelope(env Envelope) (TaskStatistics, error) {
 
 // DecodeTaskStartEventEnvelope decodes Tasks.GetTaskStartEvent and HostTasks.GetTaskStartEvent.
 func DecodeTaskStartEventEnvelope(env Envelope) (TaskStartEvent, error) {
-	m, err := taskDecodeObject(env.PxgRetVal)
+	m, err := taskUnwrapParamsOrObject(env.PxgRetVal)
 	if err != nil {
 		return TaskStartEvent{}, err
 	}

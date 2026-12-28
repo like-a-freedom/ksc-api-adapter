@@ -60,7 +60,15 @@ for key in operations:
     method, path = key.split()
     op = spec["paths"][path][method.lower()]
     check("security" not in op, f"unexpected overrides on {key}")
-    expected = {"200", "401", "403", "404", "405", "422", "429", "500", "502", "503", "504"}
+    success = {"200", "201", "202"} & op["responses"].keys()
+    check(len(success) == 1, f"missing or ambiguous success status on {key}")
+    expected = {"401", "403", "404", "405", "422", "429", "500", "502", "503", "504"}
+    if key in suite["Writes"]:
+        expected |= {"400", "409"}
+        if suite["Writes"][key]:
+            expected |= {"412", "428"}
+    else:
+        expected.add("200")
     if path == "/v1/devices/fields":
         expected -= {"404", "429", "500", "502"}
         params = {p["name"]: p["schema"] for p in op["parameters"] if p["in"] == "query"}
@@ -68,10 +76,11 @@ for key in operations:
         check(params["name"] == {"type": "string", "minLength": 1, "maxLength": 64}, "name bounds")
         check(set(params["use"]["enum"]) == {"select", "filter", "sort"}, "field uses")
     elif path == "/v1/devices/{ref}":
-        check(op["parameters"] == [{"name": "ref", "in": "path", "required": True,
+        check([p for p in op["parameters"] if "in" in p] == [{"name": "ref", "in": "path", "required": True,
                                     "schema": {"$ref": "#/components/schemas/DeviceRef"}}], "detail path")
     else:
-        check(not op.get("parameters"), f"unexpected parameters on {key}")
+        check(all(p.get("$ref") in {"#/components/parameters/IfMatch", "#/components/parameters/PreferWait"}
+                  for p in op.get("parameters", [])), f"unexpected parameters on {key}")
     if method == "POST":
         expected |= {"413", "415"}
     check(expected <= op["responses"].keys(), f"{key} missing {expected - op['responses'].keys()}")
@@ -93,7 +102,7 @@ check(search["properties"]["fields"]["default"] == ["display_name", "fqdn", "sta
 check(search["properties"]["limit"]["default"] == 50, "limit default")
 for case in suite["Examples"]:
     path, status = case["Path"], case["Status"]
-    method = next(key.split()[0] for key in operations if key.split()[1] == path)
+    method = case["Method"]
     op = spec["paths"][path][method.lower()]
     if "Request" in case:
         schema = op["requestBody"]["content"]["application/json"]["schema"]
@@ -119,8 +128,10 @@ for case in suite["Examples"]:
                       "discovery and search literal constraints differ")
     if status == 200 and path == "/v1/devices/{ref}":
         check(body["ref"].startswith("dev_1_"), "detail reference")
-    elif status == 200:
+    elif status == 200 and path in {"/v1/devices/fields", "/v1/groups/roots", "/v1/devices/search"}:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
+    elif status < 400:
+        check(body["operation"] and body["outcome"] and body["guarantee"], "incomplete write result")
     else:
         check(body["status"] == status, "incorrect problem status")
         check(body["type"] == "urn:ksc-api-adapter:problem:" + body["code"], "incorrect problem type")

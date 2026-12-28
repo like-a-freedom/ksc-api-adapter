@@ -34,7 +34,7 @@ func PolicyClosureDescriptors() []OperationDescriptor {
 		withPrecondition(updateDesc(OpCopyOrMovePolicy, "copyOrMovePolicy", BlastRadiusGroupSubtree, "Policy.CopyOrMovePolicy"), PreconditionFingerprint),
 		updateDesc(OpSetOutbreakPolicies, "setOutbreakPolicies", BlastRadiusServer, "Policy.SetOutbreakPolicies"),
 		readDesc(OpGetPolicyContents, "getPolicyContents", "Policy.GetPolicyContents"),
-		withPrecondition(updateDesc(OpRevertPolicy, "revertPolicy", BlastRadiusGroupSubtree, "Policy.RevertPolicyToRevision"), PreconditionNativeRevision),
+		withPrecondition(updateDesc(OpRevertPolicy, "revertPolicy", BlastRadiusGroupSubtree, "Policy.RevertPolicyToRevision"), PreconditionFingerprint),
 		updateDesc(OpImportPolicy, "importPolicy", BlastRadiusGroupSubtree, "Policy.ImportPolicy"),
 		readDesc(OpExportPolicyURI, "exportPolicyUri", "Policy.ExportPolicy2"),
 		updateDesc(OpImportPolicyByURI, "importPolicyByUri", BlastRadiusGroupSubtree, "Policy.ImportPolicy2"),

@@ -188,7 +188,7 @@ func classifyPackage(relSlash string) pkgRole {
 		return roleKSCAPI
 	case "internal/httpapi":
 		return roleHTTPAPI
-	case "internal/telemetry", "internal/endpoint", "internal/strictjson", "internal/secretfile", "internal/audit":
+	case "internal/precondition", "internal/telemetry", "internal/endpoint", "internal/strictjson", "internal/secretfile", "internal/audit":
 		return roleStdlibLeaf
 	default:
 		return roleOther
@@ -219,6 +219,9 @@ func checkImportViolation(mod string, role pkgRole, isTest bool, imp *ast.Import
 			return ""
 		}
 		return "non-test file must not import test harness: " + ip
+	}
+	if sub == "internal/precondition" && (role == roleRoot || role == roleHTTPAPI) {
+		return ""
 	}
 	if sub == "internal/telemetry" && (role == roleRoot || role == roleKSCAPI || role == roleHTTPAPI || role == roleCommand) {
 		return ""

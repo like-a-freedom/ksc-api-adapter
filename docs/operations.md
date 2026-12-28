@@ -1,6 +1,6 @@
 # Operating the standalone adapter
 
-19 December 2026 · Source builds and local unsigned images. No published release.
+28 December 2026 · Source builds and local unsigned images.
 
 ## Zero-config policy
 
@@ -48,10 +48,32 @@ Serve and healthcheck select `--config`, then `KSC_API_ADAPTER_CONFIG`, then the
 
 - Init creates a private directory, generates independent random operator and reference secrets, a random installation generation and a local self-signed HTTPS server certificate with loopback IP SANs and a localhost DNS SAN. The generated key has no [certificate signing authority](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.9). Use 32 random bytes for each secret, stored as unpadded base64url text. Decode the reference key before passing it to Go. The operator uses the token text directly. Generate files with owner-only access. Abort on an existing destination and never overwrite partial state.
 - Init copies the supplied password and optional public CA file into that directory under the names shown. Use a UTF-8 account name and a single UTF-8 password line. Spaces in the password are preserved. Keep the original file under the operator's control. Omit `ca_file` or use the generated empty string for system trust. A configured bundle replaces system roots for KSC. Validate the KSC hostname against its certificate. No trust bypass or automatic fallback. MFA challenges without an interactive provider fail explicitly.
-- Replace the local certificate with an operator-issued pair for a remote deployment. Serve and healthcheck require a DNS or IP subject alternative name on the first certificate in the PEM chain. A [Common Name alone](https://pkg.go.dev/crypto/x509#Certificate.VerifyHostname) is insufficient. Require an explicit listener change. No plaintext listener, permissive CORS, anonymous business calls, arbitrary target URLs or write access. Construct the [service client](client-contract.md#rest-service-construction) with an explicit read policy restricted to the configured target and supported operations. KSC must enforce the restricted account's actual rights.
+- Replace the local certificate with an operator-issued pair for a remote deployment. Serve and healthcheck require a DNS or IP subject alternative name on the first certificate in the PEM chain. A [Common Name alone](https://pkg.go.dev/crypto/x509#Certificate.VerifyHostname) is insufficient. Require an explicit listener change. The service accepts HTTPS and authenticated business calls to one configured KSC target. The [service client](client-contract.md#rest-service-construction) applies the operator policy and validates scope. KSC must enforce the restricted account's actual rights.
 - Replace files atomically and restart for rotation. Serve requires the generated 32-byte unpadded base64url format for both operator token and reference key. It rejects all-zero values and reuse of either secret as the other or as the KSC password. Generate fresh random bytes on rotation. Replacing the bearer token invalidates that caller credential. Retire the KSC session on password rotation. Preserve the reference key and target generation across normal updates. Follow the [reference invalidation rules](resource-references.md#target-changes-and-limits) after restore or replacement. Back up the directory as secret material.
 
 After a rights change, retire the affected client and verify visibility with a known record before relying on empty searches. In the [two-reader test](standalone-validation.md#changes-in-visibility-during-a-session), restoring an ACL did not immediately restore visible rows, even with a fresh login. Keep each operator on a separate deployment with its own credentials and keys.
+
+### Enabling writes
+
+Omitting `policy` keeps the service read-only. Review existing explicit grants before upgrading. The service now honors them through the Go client. The bundled lab reader does not acquire extra KSC permissions.
+
+For a separate lab operator authorized to manage child groups, merge these top-level fields into the generated configuration and restart the service.
+
+```json
+{
+  "policy": {
+    "allow_operations": ["groups.child.*"],
+    "require_if_match_for": ["update", "destructive"]
+  },
+  "audit_log_file": "audit.jsonl"
+}
+```
+
+This example permits creation, rename and deletion of child groups. To allow only a rename use `groups.update`. Broad impact grants and `groups.*` alone cannot enable child changes. Explicit denials take precedence. Keep the generation and reference key tied to one installation. See [identity limits](resource-references.md).
+
+The service requires a separate private writable audit file for enabled mutations. Relative paths resolve beside the configuration file. For a container with a read-only configuration mount, supply an absolute path on a separate writable volume. The service creates the file with mode 0600. Protect its contents as inventory data.
+
+Read the target first and send its quoted ETag unchanged in `If-Match`. For bulk moves supply `expected_etags` keyed by device reference. On 412 reread and reassess the change. On an unknown outcome reconcile with KSC before retrying. Check [implementation limits](contract-review.md#remaining-limits) before enabling further operations.
 
 ### Optional limits
 

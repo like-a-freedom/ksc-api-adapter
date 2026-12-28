@@ -174,6 +174,7 @@ func TestGroupsClientDefaultReadOnlyAndAsyncGateIsolation(t *testing.T) {
 	rwPolicy, err := NewCapabilityPolicy(CapabilityPolicyConfig{
 		TargetGeneration:  "gen-1",
 		AllowedImpacts:    []Impact{ImpactRead, ImpactUpdate, ImpactDestructive, ImpactExecute},
+		AllowOperations:   []string{"groups.child.*"},
 		RequireIfMatchFor: []Impact{ImpactUpdate, ImpactDestructive},
 	})
 	if err != nil {
@@ -226,7 +227,7 @@ func TestGroupsClientDefaultReadOnlyAndAsyncGateIsolation(t *testing.T) {
 		t.Fatalf("ParseStrongETag(created): %v", err)
 	}
 	updated, err := rwClient.Groups().Update(context.Background(), created.Resource.Ref, UpdateGroupInput{Name: "Beta"}, WriteOptions{IfMatch: createdTag})
-	if err != nil || updated.Resource == nil || updated.Resource.Name != "Beta" {
+	if err != nil || updated.Resource == nil || updated.Resource.Name != "Beta" || updated.Race != "possible" {
 		t.Fatalf("Update failed: %+v err=%v", updated, err)
 	}
 

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
 )
 
 type coverageManifestFile struct {
@@ -241,6 +243,29 @@ func TestCoverageManifestMappingStatusAndDescriptorParity(t *testing.T) {
 	for nm, ops := range expectedOps {
 		if _, ok := manifestByQN[nm]; !ok {
 			t.Errorf("descriptor NativeMethod %q (ops=%v) missing from coverage-manifest.json", nm, ops)
+		}
+	}
+}
+
+// Supporting reads such as GetGroupInfoEx follow the primary mutation.
+func TestMutationsRequireRegisteredNonReplayableMethod(t *testing.T) {
+	for _, d := range AllDescriptors() {
+		if d.Impact == ImpactRead {
+			continue
+		}
+		if len(d.NativeMethods) == 0 {
+			t.Errorf("%s has no primary mutation", d.ID)
+			continue
+		}
+		primary := d.NativeMethods[0]
+		if strings.HasPrefix(primary, "ListTags.") {
+			for _, instance := range []kscapi.ListTagID{kscapi.ListTagHosts, kscapi.ListTagInventory, kscapi.ListTagUmdmDevice} {
+				if !kscapi.SupportsMutation(string(instance) + "." + primary) {
+					t.Errorf("%s missing replay protection on %s", primary, instance)
+				}
+			}
+		} else if !kscapi.SupportsMutation(primary) {
+			t.Errorf("%s has no non-replayable primary method: %s", d.ID, primary)
 		}
 	}
 }

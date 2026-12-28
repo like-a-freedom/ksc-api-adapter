@@ -10,6 +10,7 @@ import (
 	"time"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/precondition"
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
@@ -27,11 +28,10 @@ type WritePipelineConfig struct {
 	VerifyMAC          func(ref string) bool
 	Resolve            func(ctx context.Context, ref string) (adapter.ETag, error)
 	CheckState         func(ctx context.Context, ref string) error
-	// TargetCountOverride allows bulk routes to set the real target count.
+	// Bulk refs are recorded only after VerifyMAC verifies every target.
+	TargetRefs  []string
 	TargetCount int
-	// ResolveErrorStatus overrides the status returned when Mutate fails with a
-	// domain error (for example 409 Conflict for non-empty group delete).
-	Mutate func(ctx context.Context) (adapter.WriteOutcome[struct{}], int, error)
+	Mutate      func(ctx context.Context) (adapter.WriteOutcome[struct{}], int, error)
 	// MutateAny supports typed WriteOutcome[T] and BulkWriteOutcome payloads.
 	MutateAny func(ctx context.Context, effectiveWait time.Duration) (payload any, etag string, outcome adapter.Outcome, guarantee adapter.Guarantee, reconcile *adapter.ReconcileHint, status int, err error)
 }
@@ -154,8 +154,14 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 	}
 	if cfg.TargetCount > 0 {
 		targetCount = cfg.TargetCount
+	} else if len(cfg.TargetRefs) > 0 {
+		targetCount = len(cfg.TargetRefs)
 	}
+	var verifiedRefs []string
 	emitAudit := func(outcome adapter.Outcome, guarantee adapter.Guarantee, status int, code adapter.ErrorCode) {
+		if tracked, ok := w.(*responseWriter); ok {
+			tracked.audited = true
+		}
 		if tr != nil {
 			tr.SetWriteMeta(string(cfg.Descriptor.Impact), string(guarantee), string(cfg.Descriptor.Precondition), string(outcome), targetCount)
 		}
@@ -170,7 +176,7 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 			Impact:         cfg.Descriptor.Impact,
 			KSCAccount:     cfg.KSCAccount,
 			CallerIdentity: cfg.CallerIdentity,
-			TargetRefs:     nonEmptySlice(ref),
+			TargetRefs:     verifiedRefs,
 			Outcome:        outcome,
 			Guarantee:      guarantee,
 			HTTPStatus:     status,
@@ -217,14 +223,21 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 		return
 	}
 
+	if cfg.VerifyMAC != nil {
+		verifiedRefs = append(nonEmptySlice(ref), cfg.TargetRefs...)
+	}
 	// Step 10: resolve target and verify object scope (404).
 	var currentETag adapter.ETag
 	if cfg.Resolve != nil {
 		var err error
 		currentETag, err = cfg.Resolve(ctx, ref)
 		if err != nil {
-			WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
-			emitAudit(adapter.OutcomeRejected, "", http.StatusNotFound, adapter.ErrNotFound)
+			status, code, title := operationProblem(err)
+			if status == http.StatusForbidden || code == string(adapter.ErrInvalidReference) {
+				status, code, title = http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found"
+			}
+			WriteProblem(w, status, code, title, requestID, "", nil)
+			emitAudit(adapter.OutcomeRejected, "", status, adapter.ErrorCode(code))
 			return
 		}
 	} else if hasIfMatch {
@@ -244,6 +257,9 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 		return
 	}
 
+	if hasIfMatch {
+		ctx = precondition.Checked(ctx, cfg.Policy, string(cfg.Descriptor.ID))
+	}
 	// Step 12: domain state precondition check (409).
 	if cfg.CheckState != nil {
 		if err := cfg.CheckState(ctx, ref); err != nil {
@@ -260,7 +276,7 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 
 	// Apply Preference-Applied header for async_action operations.
 	var effWait time.Duration
-	if cfg.Descriptor.Duration == adapter.DurationAsyncAction {
+	if cfg.Descriptor.Duration == adapter.DurationAsyncAction && cfg.Descriptor.ID == adapter.OpDeleteGroup {
 		effWait = effectiveAsyncWait(requestedWait, cfg.Descriptor.MaxWait, cfg.AsyncActionMaxWait)
 		if effWait > 0 {
 			secs := int(effWait.Seconds())
@@ -291,6 +307,10 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 		guarantee = outcome.Guarantee
 		reconcile = outcome.Reconcile
 	}
+	var targets []adapter.TargetOutcome
+	if bulk, ok := payload.(adapter.BulkWriteOutcome); ok {
+		targets = bulk.Targets
+	}
 	if err != nil {
 		var apiErr *adapter.Error
 		if errors.As(err, &apiErr) {
@@ -298,6 +318,10 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 			case adapter.ErrConflict:
 				WriteProblem(w, http.StatusConflict, string(apiErr.Code), apiErr.Message, requestID, "", nil)
 				emitAudit(adapter.OutcomeRejected, "", http.StatusConflict, apiErr.Code)
+				return
+			case adapter.ErrPreconditionRequired:
+				WriteProblem(w, http.StatusPreconditionRequired, string(apiErr.Code), "Precondition required", requestID, "", nil)
+				emitAudit(adapter.OutcomeRejected, "", http.StatusPreconditionRequired, apiErr.Code)
 				return
 			case adapter.ErrPreconditionFailed:
 				WriteProblem(w, http.StatusPreconditionFailed, string(apiErr.Code), apiErr.Message, requestID, "", nil)
@@ -322,19 +346,36 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 		if errors.Is(err, context.DeadlineExceeded) {
 			httpStatus = http.StatusGatewayTimeout
 		}
-		WriteOutcomeProblem(w, httpStatus, string(code), "Write outcome could not be confirmed", requestID, adapter.OutcomeUnknown, "reconcile", reconcile, nil)
+		WriteOutcomeProblem(w, httpStatus, string(code), "Write outcome could not be confirmed", requestID, adapter.OutcomeUnknown, "reconcile", reconcile, targets)
 		emitAudit(adapter.OutcomeUnknown, "", httpStatus, code)
 		return
 	}
 	if resOut == adapter.OutcomeUnknown {
-		WriteOutcomeProblem(w, http.StatusBadGateway, string(adapter.ErrOutcomeUnknown), "Write outcome is unknown", requestID, adapter.OutcomeUnknown, "reconcile", reconcile, nil)
+		WriteOutcomeProblem(w, http.StatusBadGateway, string(adapter.ErrOutcomeUnknown), "Write outcome is unknown", requestID, adapter.OutcomeUnknown, "reconcile", reconcile, targets)
 		emitAudit(adapter.OutcomeUnknown, "", http.StatusBadGateway, adapter.ErrOutcomeUnknown)
 		return
 	}
 	if status == 0 {
 		status = http.StatusOK
 	}
-	if err := renderWriteOutcome(w, status, etag, "", payload); err != nil {
+	location := ""
+	if status == http.StatusCreated {
+		location = createdLocation(cfg.Descriptor.ID, payload)
+	}
+	if status == http.StatusAccepted && cfg.Descriptor.ID == adapter.OpRunTask {
+		payload = adapter.AcceptedOperation{Operation: cfg.Descriptor.ID, Outcome: resOut, Guarantee: guarantee,
+			Location: "/v1/tasks/" + ref + "/stats", RetryAfter: time.Second, Race: "possible"}
+	}
+	if values, ok := payload.(map[string]any); ok && values != nil {
+		values["operation"], values["outcome"], values["guarantee"] = cfg.Descriptor.ID, resOut, guarantee
+		if cfg.Descriptor.Precondition == adapter.PreconditionFingerprint {
+			values["race"] = "possible"
+		}
+		if etag != "" {
+			values["etag"] = etag
+		}
+	}
+	if err := renderWriteOutcome(w, status, etag, location, payload); err != nil {
 		if tracked, ok := w.(*responseWriter); ok {
 			tracked.writeError = true
 		}

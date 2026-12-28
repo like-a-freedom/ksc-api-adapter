@@ -5,6 +5,7 @@ package httpapi
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,6 +72,28 @@ func TestLiveReadRoutesDeliveryToServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("accessor pages", func(t *testing.T) {
+		for _, path := range []string{"/v1/access/roles/find", "/v1/access/trustees/find", "/v1/topology/servers/find-slaves", "/v1/incidents"} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"fields_to_return":["id"],"max_life_time":60}`))
+			req.Header.Set("Content-Type", "application/json")
+			if path == "/v1/incidents" {
+				req = httptest.NewRequest(http.MethodGet, path, nil)
+			}
+			req.Header.Set("Authorization", "Bearer live-w57-token-123456")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			var page struct {
+				Items   []json.RawMessage `json:"items"`
+				Count   *int              `json:"count"`
+				HasMore *bool             `json:"has_more"`
+			}
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &page) != nil || page.Items == nil || page.Count == nil || page.HasMore == nil || len(page.Items) > *page.Count || *page.HasMore != (len(page.Items) < *page.Count) {
+				t.Errorf("invalid bounded page for %s (HTTP %d)", path, rec.Code)
+			} else {
+				t.Logf("page %s, %d rows", path, len(page.Items))
+			}
+		}
+	})
 	paths := []string{
 		// Delivery / Updates / Licensing
 		"/v1/packages",

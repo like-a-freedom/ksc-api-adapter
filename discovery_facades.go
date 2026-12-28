@@ -9,7 +9,7 @@ import (
 
 func (r *Discovery) CreateMoveRule(ctx context.Context, in kscapi.HostMoveRuleInput) (int, error) {
 	var id int
-	err := r.client.runExtOp(ctx, OpCreateMoveRule, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateMoveRule, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		id, rerr = r.client.native.AddHostMoveRule(ctx, b, in)
 		return rerr
@@ -21,26 +21,26 @@ func (r *Discovery) CreateMoveRule(ctx context.Context, in kscapi.HostMoveRuleIn
 }
 
 func (r *Discovery) UpdateMoveRule(ctx context.Context, ruleID int, in kscapi.HostMoveRuleInput) error {
-	return r.client.runExtOp(ctx, OpUpdateMoveRule, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateMoveRule, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.UpdateHostMoveRule(ctx, b, ruleID, in)
 	})
 }
 
 func (r *Discovery) UpdateMoveRules(ctx context.Context, rules []kscapi.HostMoveRuleInput) error {
-	return r.client.runExtOp(ctx, OpUpdateMoveRules, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateMoveRules, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.UpdateHostMoveRules(ctx, b, rules)
 	})
 }
 
 func (r *Discovery) SetMoveRuleOrder(ctx context.Context, ruleIDs []int) error {
-	return r.client.runExtOp(ctx, OpSetMoveRuleOrder, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpSetMoveRuleOrder, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.SetHostMoveRulesOrder(ctx, b, ruleIDs)
 	})
 }
 
 func (r *Discovery) ExecuteMoveRulesNow(ctx context.Context, groupID int, ruleIDs []int, options int) (string, error) {
 	var guid string
-	err := r.client.runExtOp(ctx, OpExecuteMoveRulesNow, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpExecuteMoveRulesNow, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		guid, rerr = r.client.native.ExecuteHostMoveRulesNow(ctx, b, groupID, ruleIDs, options)
 		return rerr
@@ -53,7 +53,7 @@ func (r *Discovery) ExecuteMoveRulesNow(ctx context.Context, groupID int, ruleID
 
 func (r *Discovery) ListScanRanges(ctx context.Context) ([]kscapi.ScanDiapason, error) {
 	var out []kscapi.ScanDiapason
-	err := r.client.runExtOp(ctx, OpListScanRanges, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListScanRanges, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListScanDiapasons(ctx, b, trace.ID, nil)
 		return rerr
@@ -66,7 +66,7 @@ func (r *Discovery) ListScanRanges(ctx context.Context) ([]kscapi.ScanDiapason, 
 
 func (r *Discovery) CreateScanRange(ctx context.Context, in kscapi.ScanDiapasonInput) (kscapi.ScanDiapasonWriteResult, error) {
 	var out kscapi.ScanDiapasonWriteResult
-	err := r.client.runExtOp(ctx, OpCreateScanRange, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateScanRange, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.AddScanDiapason(ctx, b, in)
 		return rerr
@@ -79,7 +79,7 @@ func (r *Discovery) CreateScanRange(ctx context.Context, in kscapi.ScanDiapasonI
 
 func (r *Discovery) UpdateScanRange(ctx context.Context, id int, in kscapi.ScanDiapasonInput) (kscapi.ScanDiapasonWriteResult, error) {
 	var out kscapi.ScanDiapasonWriteResult
-	err := r.client.runExtOp(ctx, OpUpdateScanRange, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpUpdateScanRange, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.UpdateScanDiapason(ctx, b, id, in)
 		return rerr
@@ -91,14 +91,14 @@ func (r *Discovery) UpdateScanRange(ctx context.Context, id int, in kscapi.ScanD
 }
 
 func (r *Discovery) NotifyScanTask(ctx context.Context) error {
-	return r.client.runExtOp(ctx, OpNotifyScanTask, ImpactExecute, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpNotifyScanTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.NotifyDpnsTask(ctx, b)
 	})
 }
 
 func (r *Discovery) CreateNetwork(ctx context.Context, name string) (int, error) {
 	var id int
-	err := r.client.runExtOp(ctx, OpCreateNetwork, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateNetwork, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		id, rerr = r.client.native.AddNlaNetwork(ctx, b, name)
 		return rerr
@@ -110,14 +110,14 @@ func (r *Discovery) CreateNetwork(ctx context.Context, name string) (int, error)
 }
 
 func (r *Discovery) UpdateNetwork(ctx context.Context, in kscapi.NlaNetworkInput) error {
-	return r.client.runExtOp(ctx, OpUpdateNetwork, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateNetwork, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.SetNlaNetworkInfo(ctx, b, in)
 	})
 }
 
 func (r *Discovery) CreateSubnet(ctx context.Context, s kscapi.SubnetSettings) (string, error) {
 	var name string
-	err := r.client.runExtOp(ctx, OpCreateSubnet, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpCreateSubnet, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		name, rerr = r.client.native.CreateSubnet(ctx, b, s)
 		return rerr
@@ -130,7 +130,7 @@ func (r *Discovery) CreateSubnet(ctx context.Context, s kscapi.SubnetSettings) (
 
 func (r *Discovery) UpdateSubnet(ctx context.Context, ipLE, maskLE uint32, s kscapi.SubnetSettings) (string, error) {
 	var name string
-	err := r.client.runExtOp(ctx, OpUpdateSubnet, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpUpdateSubnet, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		name, rerr = r.client.native.ModifySubnet(ctx, b, ipLE, maskLE, s)
 		return rerr
@@ -142,14 +142,14 @@ func (r *Discovery) UpdateSubnet(ctx context.Context, ipLE, maskLE uint32, s ksc
 }
 
 func (r *Discovery) DeleteSubnet(ctx context.Context, ipLE, maskLE uint32) error {
-	return r.client.runExtOp(ctx, OpDeleteSubnet, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteSubnet, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.DeleteSubnet(ctx, b, ipLE, maskLE)
 	})
 }
 
 func (r *Discovery) ListAdChildOUs(ctx context.Context, idOU int) ([]kscapi.AdOU, error) {
 	var out []kscapi.AdOU
-	err := r.client.runExtOp(ctx, OpListAdChildOUs, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListAdChildOUs, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListAdChildOUs(ctx, b, trace.ID, idOU, nil)
 		return rerr
@@ -162,7 +162,7 @@ func (r *Discovery) ListAdChildOUs(ctx context.Context, idOU int) ([]kscapi.AdOU
 
 func (r *Discovery) ListAdChildComputers(ctx context.Context, idOU int) ([]kscapi.AdComputer, error) {
 	var out []kscapi.AdComputer
-	err := r.client.runExtOp(ctx, OpListAdChildComputers, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListAdChildComputers, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListAdChildComputers(ctx, b, trace.ID, idOU, nil)
 		return rerr
@@ -175,7 +175,7 @@ func (r *Discovery) ListAdChildComputers(ctx context.Context, idOU int) ([]kscap
 
 func (r *Discovery) ListAdGroups(ctx context.Context) ([]kscapi.AdGroup, error) {
 	var out []kscapi.AdGroup
-	err := r.client.runExtOp(ctx, OpListAdGroups, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListAdGroups, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.FindAdGroups(ctx, b, trace.ID, nil, nil, nil)
 		return rerr
@@ -187,13 +187,13 @@ func (r *Discovery) ListAdGroups(ctx context.Context) ([]kscapi.AdGroup, error) 
 }
 
 func (r *Discovery) UpdateAdOU(ctx context.Context, idOU int, enableAdScan int) error {
-	return r.client.runExtOp(ctx, OpUpdateAdOU, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpUpdateAdOU, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.UpdateAdOU(ctx, b, idOU, enableAdScan)
 	})
 }
 
 func (r *Discovery) CreateAdOU(ctx context.Context, objectGUID, parentGUID string) error {
-	return r.client.runExtOp(ctx, OpCreateAdOU, ImpactUpdate, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpCreateAdOU, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.AddAdOU(ctx, b, objectGUID, parentGUID)
 	})
 }
@@ -202,7 +202,7 @@ func (r *Discovery) DeleteAdOU(ctx context.Context, objectGUID string) error {
 	if strings.TrimSpace(objectGUID) == "" {
 		return apiError(ErrInvalidRequest, "object GUID is required", nil)
 	}
-	return r.client.runExtOp(ctx, OpDeleteAdOU, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteAdOU, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.RemoveAdOU(ctx, b, objectGUID)
 	})
 }
@@ -211,7 +211,7 @@ func (r *Discovery) DeleteAdOU(ctx context.Context, objectGUID string) error {
 
 func (r *Discovery) ListMoveRules(ctx context.Context) ([]kscapi.HostMoveRule, error) {
 	var out []kscapi.HostMoveRule
-	err := r.client.runExtOp(ctx, OpListMoveRules, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListMoveRules, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListHostMoveRules(ctx, b, nil)
 		return rerr
@@ -224,7 +224,7 @@ func (r *Discovery) ListMoveRules(ctx context.Context) ([]kscapi.HostMoveRule, e
 
 func (r *Discovery) GetMoveRule(ctx context.Context, ruleID int) (kscapi.HostMoveRule, error) {
 	var out kscapi.HostMoveRule
-	err := r.client.runExtOp(ctx, OpGetMoveRule, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetMoveRule, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetHostMoveRule(ctx, b, ruleID)
 		return rerr
@@ -236,14 +236,14 @@ func (r *Discovery) GetMoveRule(ctx context.Context, ruleID int) (kscapi.HostMov
 }
 
 func (r *Discovery) DeleteMoveRule(ctx context.Context, ruleID int) error {
-	return r.client.runExtOp(ctx, OpDeleteMoveRule, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteMoveRule, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.DeleteHostMoveRule(ctx, b, ruleID)
 	})
 }
 
 func (r *Discovery) GetScanRange(ctx context.Context, id int) (kscapi.ScanDiapason, error) {
 	var out kscapi.ScanDiapason
-	err := r.client.runExtOp(ctx, OpGetScanRange, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetScanRange, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetScanDiapason(ctx, b, id, nil)
 		return rerr
@@ -255,14 +255,14 @@ func (r *Discovery) GetScanRange(ctx context.Context, id int) (kscapi.ScanDiapas
 }
 
 func (r *Discovery) DeleteScanRange(ctx context.Context, id int) error {
-	return r.client.runExtOp(ctx, OpDeleteScanRange, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteScanRange, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.RemoveScanDiapason(ctx, b, id)
 	})
 }
 
 func (r *Discovery) ListNetworks(ctx context.Context) ([]kscapi.NlaNetwork, error) {
 	var out []kscapi.NlaNetwork
-	err := r.client.runExtOp(ctx, OpListNetworks, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpListNetworks, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.ListNlaNetworks(ctx, b)
 		return rerr
@@ -276,7 +276,7 @@ func (r *Discovery) ListNetworks(ctx context.Context) ([]kscapi.NlaNetwork, erro
 func (r *Discovery) GetNetwork(ctx context.Context, id int) (*kscapi.NlaNetwork, bool, error) {
 	var out *kscapi.NlaNetwork
 	var found bool
-	err := r.client.runExtOp(ctx, OpGetNetwork, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetNetwork, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, found, rerr = r.client.native.GetNlaNetwork(ctx, b, id)
 		return rerr
@@ -288,14 +288,14 @@ func (r *Discovery) GetNetwork(ctx context.Context, id int) (*kscapi.NlaNetwork,
 }
 
 func (r *Discovery) DeleteNetwork(ctx context.Context, id int) error {
-	return r.client.runExtOp(ctx, OpDeleteNetwork, ImpactDestructive, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	return r.client.runExtOp(ctx, OpDeleteNetwork, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return r.client.native.DeleteNlaNetwork(ctx, b, id)
 	})
 }
 
 func (r *Discovery) GetAdOU(ctx context.Context, idOU int) (kscapi.AdOU, error) {
 	var out kscapi.AdOU
-	err := r.client.runExtOp(ctx, OpGetAdOU, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpGetAdOU, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetAdOU(ctx, b, idOU, nil)
 		return rerr
@@ -310,7 +310,7 @@ func (r *Discovery) GetAdOU(ctx context.Context, idOU int) (kscapi.AdOU, error) 
 
 func (r *Discovery) GetAdChildComputer(ctx context.Context, idAdHost int) (kscapi.AdComputer, error) {
 	var out kscapi.AdComputer
-	err := r.client.runExtOp(ctx, OpAdHostsGetChildComputer, ImpactRead, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err := r.client.runExtOp(ctx, OpAdHostsGetChildComputer, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
 		out, rerr = r.client.native.GetAdChildComputerNative(ctx, b, idAdHost, nil)
 		return rerr

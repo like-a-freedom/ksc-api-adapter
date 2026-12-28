@@ -17,11 +17,6 @@ func (h *Handler) serveFields(w *responseWriter, r *http.Request, id string) {
 		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_query", "Invalid field discovery parameters", id, "query", nil)
 		return
 	}
-	release, ok := h.acquire(w, r, id)
-	if !ok {
-		return
-	}
-	defer release()
 	page, err := h.client.Devices().DescribeFields(r.Context(), adapter.FieldQuery{IncludeConstraints: values.Get("include") == "constraints", Name: adapter.DeviceField(values.Get("name")), Use: values.Get("use")})
 	if err != nil {
 		h.writeOperationError(w, id, err)

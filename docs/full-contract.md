@@ -2,7 +2,7 @@
 
 26 December 2026 · Reviewed contract · Extends the [integration concept](integration-concept.md) · [Native coverage map](native-coverage.md) · [Decision record](contract-decisions.md)
 
-The [implemented profile](public-api.md) reads roots, field metadata and devices. This contract defines how the adapter grows into a full Go library and HTTP REST contract reaching every administrator outcome of the KSC 17 Open API, including mutations. It enforces the agreed [mutation rules](integration-concept.md#mutation-safety-and-reconciliation), [outcome rules](integration-concept.md#failures-and-observable-outcomes), [long-running work rules](integration-concept.md#long-running-work-and-cancellation) and [Go design boundaries](go-design.md). Nothing beyond the read profile is implemented or verified live. The [decision record](contract-decisions.md) documents every architectural choice and the review findings that shaped it.
+The [implemented profile](public-api.md) reads roots, field metadata and devices. This contract defines how the adapter grows into a full Go library and HTTP REST contract reaching every administrator outcome of the KSC 17 Open API, including mutations. It enforces the agreed [mutation rules](integration-concept.md#mutation-safety-and-reconciliation), [outcome rules](integration-concept.md#failures-and-observable-outcomes), [long-running work rules](integration-concept.md#long-running-work-and-cancellation) and [Go design boundaries](go-design.md). See the [contract review](contract-review.md) for implemented mutations, verification results and remaining gaps. The [decision record](contract-decisions.md) documents every architectural choice and the review findings that shaped it.
 
 ## 1. What "full" means
 

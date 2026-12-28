@@ -46,7 +46,7 @@ func (h *Handler) resolvePackageETag(ctx context.Context, id int) (any, adapter.
 
 func (h *Handler) resolveRoleETag(ctx context.Context, id int) (any, adapter.ETag, error) {
 	return resolveETagFrom(func(ctx context.Context) (any, error) {
-		return h.client.Access().GetRole(ctx, id, []string{"KLRAC_ROLE_ID", "KLRAC_ROLE_NAME", "KLRAC_ROLE_DESCRIPTION"})
+		return h.client.Access().GetRole(ctx, id, defaultRoleFields)
 	})(ctx)
 }
 
@@ -69,7 +69,7 @@ func (h *Handler) serveActionByStrRefResolve(w *responseWriter, r *http.Request,
 	raw, _ := pathRef(pattern, r.URL.Path)
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
 		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyResourceRef(ref, kind); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyResourceRef(ref, kind)
@@ -104,7 +104,7 @@ func (h *Handler) serveActionByStrRefResolve(w *responseWriter, r *http.Request,
 	})
 }
 
-func serveActionPreview(pattern, openAPIID, action string, kind adapter.RefKind, isInt bool, resolve func(*Handler, context.Context, string) (any, adapter.ETag, error), risks []adapter.RiskItem, proposedFn func(*Handler, *responseWriter, *http.Request, string, string) (map[string]any, bool)) func(*Handler, *responseWriter, *http.Request, string) {
+func serveActionPreview[T any](pattern, openAPIID, action string, kind adapter.RefKind, verify func(*adapter.Client, string, adapter.RefKind) (T, bool), resolve func(*Handler, context.Context, T) (any, adapter.ETag, error), risks []adapter.RiskItem, proposedFn func(*Handler, *responseWriter, *http.Request, string, string) (map[string]any, bool)) func(*Handler, *responseWriter, *http.Request, string) {
 	return func(h *Handler, w *responseWriter, r *http.Request, requestID string) {
 		desc, _ := adapter.LookupDescriptorByOpenAPIID(openAPIID)
 		raw, ok := pathRef(pattern, r.URL.Path)
@@ -112,22 +112,10 @@ func serveActionPreview(pattern, openAPIID, action string, kind adapter.RefKind,
 			WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 			return
 		}
-		var idStr string
-		if isInt {
-			id, ok := h.client.VerifyIntResourceRef(raw, kind)
-			if !ok {
-				WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
-				return
-			}
-			idStr = string(rune(id))
-			_ = idStr
-		} else {
-			id, ok := h.client.VerifyResourceRef(raw, kind)
-			if !ok {
-				WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
-				return
-			}
-			idStr = id
+		id, ok := verify(h.client, raw, kind)
+		if !ok {
+			WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+			return
 		}
 		proposed := map[string]any{"ref": raw, "action": action}
 		if proposedFn != nil {
@@ -137,12 +125,7 @@ func serveActionPreview(pattern, openAPIID, action string, kind adapter.RefKind,
 			}
 			proposed = p
 		}
-		release, ok := h.acquire(w, r, requestID)
-		if !ok {
-			return
-		}
-		defer release()
-		cur, tag, err := resolve(h, r.Context(), idStr)
+		cur, tag, err := resolve(h, r.Context(), id)
 		if err != nil {
 			h.writeOperationError(w, requestID, err)
 			return
@@ -157,9 +140,7 @@ func serveTaskActionPreview(pattern, openAPIID, action string) func(*Handler, *r
 	if action == "delete" {
 		risks = []adapter.RiskItem{{Code: "irreversible_delete", Message: "Deleting a task removes its configuration and history"}}
 	}
-	return serveActionPreview(pattern, openAPIID, action, adapter.RefKindTask, false, func(h *Handler, ctx context.Context, idStr string) (any, adapter.ETag, error) {
-		return h.resolveTaskETag(ctx, idStr)
-	}, risks, nil)
+	return serveActionPreview(pattern, openAPIID, action, adapter.RefKindTask, (*adapter.Client).VerifyResourceRef, (*Handler).resolveTaskETag, risks, nil)
 }
 
 func servePolicyActionPreview(pattern, openAPIID, action string) func(*Handler, *responseWriter, *http.Request, string) {
@@ -167,18 +148,15 @@ func servePolicyActionPreview(pattern, openAPIID, action string) func(*Handler, 
 	if action == "delete" || action == "delete_profile" {
 		risks = append(risks, adapter.RiskItem{Code: "irreversible_delete", Message: "Deletion cannot be undone automatically"})
 	}
-	return serveActionPreview(pattern, openAPIID, action, adapter.RefKindPolicy, true, func(h *Handler, ctx context.Context, idStr string) (any, adapter.ETag, error) {
-		// idStr carries the int ID encoded as a single rune by serveActionPreview.
-		return h.resolvePolicyETag(ctx, int([]rune(idStr)[0]))
-	}, risks, func(h *Handler, w *responseWriter, r *http.Request, requestID, act string) (map[string]any, bool) {
+	return serveActionPreview(pattern, openAPIID, action, adapter.RefKindPolicy, (*adapter.Client).VerifyIntResourceRef, (*Handler).resolvePolicyETag, risks, func(h *Handler, w *responseWriter, r *http.Request, requestID, act string) (map[string]any, bool) {
 		proposed := map[string]any{"action": act}
-		if act == "activate" && r.ContentLength > 0 {
+		if act == "activate" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			var body policyActiveBody
 			if !h.decodeStrictBody(w, r, requestID, &body) {
 				return nil, false
 			}
 			proposed["active"] = body.Active
-		} else if act == "delete_profile" && r.ContentLength > 0 {
+		} else if act == "delete_profile" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
 			var body nameBody
 			if !h.decodeStrictBody(w, r, requestID, &body) {
 				return nil, false

@@ -21,6 +21,9 @@ func newW1FakeKSC(t *testing.T) (*httptest.Server, *sync.Mutex, map[int]string) 
 	var mu sync.Mutex
 	groups := map[int]string{0: "Managed devices", 1: "Unassigned devices"}
 	children := map[int]int{}
+	deleted := map[string]bool{}
+	hostNames := map[string]string{}
+	hostGroups := map[string]int{}
 	nextID := 10
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -104,16 +107,63 @@ func newW1FakeKSC(t *testing.T) (*httptest.Server, *sync.Mutex, map[int]string) 
 			if body.Host == "unassigned-host" {
 				gid = 1
 			}
+			mu.Lock()
+			removed := deleted[body.Host]
+			name, renamed := hostNames[body.Host]
+			if !renamed {
+				name = "Host " + body.Host
+			}
+			if moved, ok := hostGroups[body.Host]; ok {
+				gid = moved
+			}
+			mu.Unlock()
+			if removed {
+				_, _ = w.Write([]byte(`{"PxgError":{"code":1186,"module":"KLSTD"}}`))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"PxgRetVal": map[string]any{
 					"KLHST_WKS_HOSTNAME": body.Host,
 					"KLHST_INSTANCEID":   "inst-1",
 					"KLHST_WKS_GROUPID":  gid,
 					"KLVSRV_ID":          0,
-					"KLHST_WKS_DN":       "Host " + body.Host,
+					"KLHST_WKS_DN":       name,
 				},
 			})
-		case "/api/v1.0/HostGroup.UpdateHost", "/api/v1.0/HostGroup.MoveHostsToGroup", "/api/v1.0/HostGroup.RemoveHosts", "/api/v1.0/WolSender.SendWolSignal":
+		case "/api/v1.0/HostGroup.UpdateHost":
+			var body struct {
+				Host string            `json:"strHostName"`
+				Info map[string]string `json:"pInfo"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			hostNames[body.Host] = body.Info["KLHST_WKS_DN"]
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v1.0/HostGroup.MoveHostsToGroup":
+			var body struct {
+				Hosts []string `json:"pHostNames"`
+				Group int      `json:"nGroup"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			for _, host := range body.Hosts {
+				hostGroups[host] = body.Group
+			}
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v1.0/HostGroup.RemoveHosts":
+			var body struct {
+				Hosts []string `json:"pHostNames"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			for _, host := range body.Hosts {
+				deleted[host] = true
+			}
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v1.0/WolSender.SendWolSignal":
 			_, _ = w.Write([]byte(`{}`))
 		case "/api/v1.0/HostGroup.FindHosts":
 			_, _ = w.Write([]byte(`{"PxgRetVal":0,"strAccessor":"acc-empty"}`))
@@ -127,7 +177,13 @@ func newW1FakeKSC(t *testing.T) (*httptest.Server, *sync.Mutex, map[int]string) 
 	return srv, &mu, groups
 }
 
+type recordResponse func(method, path string, resp *httptest.ResponseRecorder, request string)
+
 func TestGroupsHTTPPrecedenceMatrixAndCRUD(t *testing.T) {
+	exerciseGroupCRUD(t, nil)
+}
+
+func exerciseGroupCRUD(t *testing.T, record recordResponse) {
 	srv, _, _ := newW1FakeKSC(t)
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
@@ -175,6 +231,7 @@ func TestGroupsHTTPPrecedenceMatrixAndCRUD(t *testing.T) {
 	rwPolicy, _ := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
 		TargetGeneration:  "gen-1",
 		AllowedImpacts:    []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactDestructive, adapter.ImpactExecute},
+		AllowOperations:   []string{"groups.child.*"},
 		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
 	})
 	var auditMu sync.Mutex
@@ -266,6 +323,9 @@ func TestGroupsHTTPPrecedenceMatrixAndCRUD(t *testing.T) {
 	}
 	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
 
+	if createRec.Header().Get("Location") != "/v1/groups/"+created.Resource.Ref {
+		t.Fatal("missing or incorrect Location")
+	}
 	// Missing If-Match on PATCH -> 428.
 	p428 := httptest.NewRequest(http.MethodPatch, "/v1/groups/"+created.Resource.Ref, strings.NewReader(`{"name":"Renamed"}`))
 	p428.Header.Set("Authorization", "Bearer "+bearerCanary)
@@ -343,7 +403,23 @@ func TestGroupsHTTPPrecedenceMatrixAndCRUD(t *testing.T) {
 		t.Fatalf("DELETE non-empty: got %d, want 409 (%s)", r409.Code, r409.Body.String())
 	}
 
+	if record != nil {
+		const detail = "/v1/groups/{ref}"
+		record("POST", "/v1/groups", idemRec, "")
+		record("POST", "/v1/groups", createRec, prevBody)
+		for _, resp := range []*httptest.ResponseRecorder{r428, r404, r412, rOK} {
+			record("PATCH", detail, resp, `{"name":"Renamed"}`)
+		}
+		record("DELETE", detail, r409, "")
+		record("DELETE", detail, dRec, "")
+	}
 	auditMu.Lock()
+	for _, event := range audits {
+		if event.HTTPStatus == 404 && len(event.TargetRefs) != 0 {
+			auditMu.Unlock()
+			t.Fatal("unverified target in audit")
+		}
+	}
 	gotAudits := len(audits)
 	auditMu.Unlock()
 	if gotAudits < 6 {
@@ -360,6 +436,7 @@ func TestGroupsHTTPDeviceMatrixAndRedactionCanary(t *testing.T) {
 	rwPolicy, _ := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
 		TargetGeneration:  "gen-1",
 		AllowedImpacts:    []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactDestructive, adapter.ImpactExecute},
+		AllowOperations:   []string{"groups.child.*"},
 		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
 	})
 	rwClient, err := adapter.NewClient(adapter.Config{
@@ -457,6 +534,10 @@ func TestGroupsHTTPDeviceMatrixAndRedactionCanary(t *testing.T) {
 		t.Fatalf("patch managed host: got %d, want 200 (%s)", updDevRec.Code, updDevRec.Body.String())
 	}
 
+	managedTag, err = rwClient.Devices().Fingerprint(context.Background(), managedDevRef)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Bulk move with stale expected_etags -> 412; with matching etag -> 200.
 	staleMove := `{"target_group_ref":"` + managedRef + `","device_refs":["` + managedDevRef.String() + `"],"expected_etags":{"` + managedDevRef.String() + `":"` + strings.ReplaceAll(unassignedTag.HeaderValue(), `"`, `\"`) + `"}}`
 	mStale := httptest.NewRequest(http.MethodPost, "/v1/devices/move", strings.NewReader(staleMove))
@@ -483,8 +564,8 @@ func TestGroupsHTTPDeviceMatrixAndRedactionCanary(t *testing.T) {
 	wolReq.Header.Set("Authorization", "Bearer "+bearerCanary)
 	wolRec := httptest.NewRecorder()
 	h.ServeHTTP(wolRec, wolReq)
-	if wolRec.Code != http.StatusAccepted {
-		t.Fatalf("WOL: got %d, want 202 (%s)", wolRec.Code, wolRec.Body.String())
+	if wolRec.Code != http.StatusOK {
+		t.Fatalf("WOL: got %d, want 200 (%s)", wolRec.Code, wolRec.Body.String())
 	}
 
 	// Operational stderr log canary: zero refs, zero bearer tokens, zero hostnames.

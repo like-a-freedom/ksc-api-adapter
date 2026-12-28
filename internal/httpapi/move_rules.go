@@ -27,65 +27,19 @@ func (h *Handler) serveMoveRuleCreate(w *responseWriter, r *http.Request, reques
 
 func (h *Handler) serveMoveRuleCreatePreview(w *responseWriter, r *http.Request, requestID string) {
 	var body moveRuleBody
-	h.serveWritePreview(w, r, requestID, "createMoveRule", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "createMoveRule", &body)
 }
 
 func (h *Handler) serveMoveRuleUpdate(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/move-rules/{ref}", r.URL.Path)
 	var body moveRuleBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateMoveRule")
-	if !h.authorizeWrite(w, r, requestID, desc) {
-		return
-	}
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
-		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
-		Descriptor: desc, Policy: h.effectivePolicy(), AuditSink: h.auditSink, Logger: h.logger,
-		VerifyMAC: func(ref string) bool {
-			_, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindMoveRule)
-			return ok
-		},
-		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
-			id, ok := h.client.VerifyIntResourceRef(ref, adapter.RefKindMoveRule)
-			if !ok {
-				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			rule, err := h.client.Discovery().GetMoveRule(ctx, id)
-			if err != nil {
-				return adapter.ETag{}, err
-			}
-			return adapter.NewFingerprintETag(rule)
-		},
-		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
-			id, ok := h.client.VerifyIntResourceRef(raw, adapter.RefKindMoveRule)
-			if !ok {
-				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
-			}
-			if err := h.client.Discovery().UpdateMoveRule(ctx, id, body.toInput()); err != nil {
-				return nil, "", "", "", nil, 0, err
-			}
-			return map[string]any{"updated": true}, "", adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusOK, nil
-		},
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/move-rules/{ref}", "updateMoveRule", adapter.RefKindMoveRule, &body, h.readMoveRule, func(ctx context.Context, id int) (any, error) {
+		return map[string]any{"updated": true}, h.client.Discovery().UpdateMoveRule(ctx, id, body.toInput())
 	})
 }
 
 func (h *Handler) serveMoveRuleUpdatePreview(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/move-rules/{ref}/preview", r.URL.Path)
 	var body moveRuleBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("updateMoveRule")
-	if !h.decodeStrictBody(w, r, requestID, &body) {
-		return
-	}
-	release, ok := h.acquire(w, r, requestID)
-	if !ok {
-		return
-	}
-	defer release()
-	h.writePreview(w, requestID, desc, "", map[string]any{"ref": raw}, body, nil, nil, nil)
+	h.serveDiscoveryUpdate(w, r, requestID, "/v1/move-rules/{ref}", "updateMoveRule", adapter.RefKindMoveRule, &body, h.readMoveRule, nil)
 }
 
 func (h *Handler) serveMoveRulesUpdate(w *responseWriter, r *http.Request, requestID string) {
@@ -106,9 +60,7 @@ func (h *Handler) serveMoveRulesUpdate(w *responseWriter, r *http.Request, reque
 
 func (h *Handler) serveMoveRulesUpdatePreview(w *responseWriter, r *http.Request, requestID string) {
 	var body moveRulesUpdateBody
-	h.serveWritePreview(w, r, requestID, "updateMoveRules", func() bool {
-		return h.decodeStrictBody(w, r, requestID, &body)
-	}, body)
+	h.serveWritePreview(w, r, requestID, "updateMoveRules", &body)
 }
 
 func (h *Handler) serveMoveRuleOrder(w *responseWriter, r *http.Request, requestID string) {
@@ -144,10 +96,12 @@ func (h *Handler) serveMoveRulesList(w *responseWriter, r *http.Request, request
 	})
 }
 
+func (h *Handler) readMoveRule(ctx context.Context, id int) (any, error) {
+	return h.client.Discovery().GetMoveRule(ctx, id)
+}
+
 func (h *Handler) serveMoveRuleGet(w *responseWriter, r *http.Request, requestID string) {
-	h.serveReadByIntRef(w, r, requestID, "/v1/move-rules/{ref}", adapter.RefKindMoveRule, func(ctx context.Context, id int) (any, error) {
-		return h.client.Discovery().GetMoveRule(ctx, id)
-	})
+	h.serveReadByIntRefETag(w, r, requestID, "/v1/move-rules/{ref}", adapter.RefKindMoveRule, h.readMoveRule, true)
 }
 
 func (h *Handler) serveMoveRuleDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -237,4 +191,48 @@ type moveRulesExecuteBody struct {
 	GroupID int   `json:"group_id"`
 	RuleIDs []int `json:"rule_ids"`
 	Options int   `json:"options,omitempty"`
+}
+
+// Preview and commit use the same verified identity and snapshot. A preview
+// has no mutation callback, so it cannot dispatch a write.
+func (h *Handler) serveDiscoveryUpdate(w *responseWriter, r *http.Request, requestID, pattern, op string, kind adapter.RefKind, body any, read func(context.Context, int) (any, error), mutate func(context.Context, int) (any, error)) {
+	if !h.decodeStrictBody(w, r, requestID, body) {
+		return
+	}
+	if mutate == nil {
+		pattern += "/preview"
+	}
+	raw, _ := pathRef(pattern, r.URL.Path)
+	desc, _ := adapter.LookupDescriptorByOpenAPIID(op)
+	id, valid := h.client.VerifyIntResourceRef(raw, kind)
+	resolve := resolveETagFrom(func(ctx context.Context) (any, error) { return read(ctx, id) })
+	if mutate == nil {
+		if !valid {
+			h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrNotFound})
+			return
+		}
+		current, tag, err := resolve(r.Context())
+		if err != nil {
+			h.writeOperationError(w, requestID, err)
+			return
+		}
+		count := 1
+		h.writePreviewCtx(r.Context(), w, requestID, desc, tag.HeaderValue(), current, body, &count, nil, nil)
+		return
+	}
+	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
+		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount, Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
+		VerifyMAC: func(string) bool { return valid },
+		Resolve: func(ctx context.Context, _ string) (adapter.ETag, error) {
+			_, tag, err := resolve(ctx)
+			return tag, err
+		},
+		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
+			payload, err := mutate(ctx, id)
+			if err != nil {
+				return nil, "", "", "", nil, 0, err
+			}
+			return payload, "", adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusOK, nil
+		},
+	})
 }
