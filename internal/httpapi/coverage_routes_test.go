@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -140,6 +141,7 @@ func TestRoutesCoverageDrive(t *testing.T) {
 	requests := 0
 	statusCounts := map[int]int{}
 	codeCounts := map[string]int{}
+	var contractViolations []string
 	for pass := 0; pass < 3; pass++ {
 		for ri, rt := range routes {
 			for vi, variant := range variants {
@@ -163,6 +165,28 @@ func TestRoutesCoverageDrive(t *testing.T) {
 				handler.ServeHTTP(rec, req)
 				requests++
 				statusCounts[rec.Code]++
+				violation := ""
+				switch {
+				case rec.Code >= 400:
+					var prob struct {
+						Status    int    `json:"status"`
+						Code      string `json:"code"`
+						RequestID string `json:"request_id"`
+					}
+					ct := rec.Header().Get("Content-Type")
+					if !strings.HasPrefix(ct, "application/problem+json") {
+						violation = "error response is not problem+json"
+					} else if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
+						violation = "error response is not valid problem+json"
+					} else if prob.Status != rec.Code || prob.Code == "" || prob.RequestID == "" {
+						violation = "problem does not match HTTP status/code/request_id"
+					}
+				case rec.Code == http.StatusOK && !json.Valid(rec.Body.Bytes()):
+					violation = "200 response is not valid JSON"
+				}
+				if violation != "" && len(contractViolations) < 15 {
+					contractViolations = append(contractViolations, rt.method+" "+path+" variant="+variant+": "+violation)
+				}
 				var prob struct {
 					Code string `json:"code"`
 				}
@@ -176,7 +200,49 @@ func TestRoutesCoverageDrive(t *testing.T) {
 		}
 	}
 	t.Logf("route drive requests=%d routes=%d variants=%d statuses=%v codes=%v", requests, len(routes), len(variants), statusCounts, codeCounts)
+	if n := statusCounts[http.StatusInternalServerError]; n != 0 {
+		t.Errorf("drive produced %d internal_error responses, want 0", n)
+	}
+	for _, violation := range contractViolations {
+		t.Errorf("contract violation: %s", violation)
+	}
 	if requests == 0 {
 		t.Fatal("no routes exercised")
+	}
+}
+
+// fakeNativeTransportError stands in for the native transport error at the
+// HTTP boundary: the boundary test forbids importing the native package, so
+// operationProblem matches the structural interface. End-to-end coverage of
+// the real type lives in TestRoutesCoverageDrive (no 500s allowed).
+type fakeNativeTransportError struct {
+	unavailable bool
+	resource    bool
+}
+
+func (e *fakeNativeTransportError) Error() string             { return "fake native transport error" }
+func (e *fakeNativeTransportError) Unavailable() bool         { return e.unavailable }
+func (e *fakeNativeTransportError) ResourceUnavailable() bool { return e.resource }
+
+// TestOperationProblemTransportErrorMapping pins the contract that raw native
+// transport errors from generic facades surface as upstream problems, never
+// as 500 internal_error.
+func TestOperationProblemTransportErrorMapping(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"malformed ack", &fakeNativeTransportError{}, http.StatusBadGateway, string(adapter.ErrUpstreamError)},
+		{"wrapped malformed", fmt.Errorf("wrap: %w", &fakeNativeTransportError{}), http.StatusBadGateway, string(adapter.ErrUpstreamError)},
+		{"unavailable", &fakeNativeTransportError{unavailable: true}, http.StatusServiceUnavailable, string(adapter.ErrUnavailable)},
+		{"resource unavailable", &fakeNativeTransportError{resource: true}, http.StatusNotFound, string(adapter.ErrNotFound)},
+	}
+	for _, tc := range cases {
+		status, code, _ := operationProblem(tc.err)
+		if status != tc.wantStatus || code != tc.wantCode {
+			t.Errorf("%s: operationProblem = (%d, %q), want (%d, %q)", tc.name, status, code, tc.wantStatus, tc.wantCode)
+		}
 	}
 }

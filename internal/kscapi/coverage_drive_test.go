@@ -2,7 +2,7 @@ package kscapi
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -31,10 +31,20 @@ var driveShapes = []string{
 var (
 	driveContextType = reflect.TypeOf((*context.Context)(nil)).Elem()
 	driveBudgetType  = reflect.TypeOf((*Budget)(nil))
+	errorType        = reflect.TypeOf((*error)(nil)).Elem()
 	driveTimeType    = reflect.TypeOf(time.Time{})
+	asyncRunnerType  = reflect.TypeOf((*AsyncActionRunner)(nil))
 )
 
+// driveRunner is the real async runner bound to the fake peer, installed by
+// TestNativeOpsCoverageDrive before filling arguments. A zero-value runner
+// panics inside Poll, which would hide the operation's own behavior.
+var driveRunner *AsyncActionRunner
+
 func driveFill(t reflect.Type, ctx context.Context, depth int) reflect.Value {
+	if t == asyncRunnerType && driveRunner != nil {
+		return reflect.ValueOf(driveRunner)
+	}
 	if t == driveContextType {
 		return reflect.ValueOf(ctx)
 	}
@@ -157,6 +167,7 @@ func TestNativeOpsCoverageDrive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
+	driveRunner = client.NewAsyncActionRunner()
 
 	cv := reflect.ValueOf(client)
 	ct := cv.Type()
@@ -174,25 +185,44 @@ func TestNativeOpsCoverageDrive(t *testing.T) {
 
 	calls := 0
 	panics := 0
+	successMethods := map[string]bool{}
+	var panicNames []string
 	for s := range driveShapes {
 		shape.Store(int32(s))
 		for _, method := range methods {
 			func() {
 				defer func() {
-					if recover() != nil {
+					if r := recover(); r != nil {
 						panics++
+						panicNames = append(panicNames, method.Name+": "+fmt.Sprint(r))
 					}
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Millisecond)
 				defer cancel()
-				_ = json.RawMessage{}
-				cv.MethodByName(method.Name).Call(driveArgs(method.Type, ctx))
+				outs := cv.MethodByName(method.Name).Call(driveArgs(method.Type, ctx))
 				calls++
+				if len(outs) == 0 {
+					successMethods[method.Name] = true
+				} else if last := outs[len(outs)-1]; last.Type().Implements(errorType) {
+					if last.IsNil() {
+						successMethods[method.Name] = true
+					}
+				} else {
+					successMethods[method.Name] = true
+				}
 			}()
 		}
 	}
-	t.Logf("native ops drive calls=%d panics=%d methods=%d", calls, panics, len(methods))
-	if calls == 0 {
-		t.Fatal("no native operations exercised")
+	t.Logf("native ops drive calls=%d panics=%d methods=%d succeeded=%d", calls, panics, len(methods), len(successMethods))
+	if panics != 0 {
+		t.Fatalf("native operations panicked (%d): %v", panics, panicNames)
+	}
+	if want := len(methods) * len(driveShapes); calls != want {
+		t.Errorf("calls = %d, want %d (every method in every shape round)", calls, want)
+	}
+	// At least 300 of 693 operations must decode successfully in at least one
+	// shape round; fewer means the transport or decode contract regressed.
+	if len(successMethods) < 300 {
+		t.Errorf("succeeded methods = %d, want >= 300 of %d", len(successMethods), len(methods))
 	}
 }

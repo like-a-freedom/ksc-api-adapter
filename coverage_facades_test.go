@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -151,6 +152,7 @@ func mintCoverageRefs(t *testing.T, c *adapter.Client) coverageRefs {
 }
 
 var (
+	errorType             = reflect.TypeOf((*error)(nil)).Elem()
 	coverageGroupRefType  = reflect.TypeOf(adapter.GroupRef{})
 	coverageDeviceRefType = reflect.TypeOf(adapter.DeviceRef{})
 	coverageContextType   = reflect.TypeOf((*context.Context)(nil)).Elem()
@@ -235,10 +237,17 @@ func fillCoverageValue(typ reflect.Type, refs coverageRefs, ctx context.Context,
 	}
 }
 
-func callCoverageMethod(t *testing.T, recv reflect.Value, method reflect.Method, refs coverageRefs) {
+var coveragePanics []string
+
+var coverageSuccesses = map[string]bool{}
+
+func callCoverageMethod(t *testing.T, recv reflect.Value, method reflect.Method, refs coverageRefs) (ok bool) {
 	t.Helper()
 	defer func() {
-		_ = recover() // probing with synthetic arguments may panic inside a facade; coverage is the goal
+		if r := recover(); r != nil {
+			coveragePanics = append(coveragePanics, method.Name+": "+fmt.Sprint(r))
+			ok = false
+		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
@@ -252,7 +261,15 @@ func callCoverageMethod(t *testing.T, recv reflect.Value, method reflect.Method,
 		}
 		args = append(args, fillCoverageValue(in, refs, ctx, 0))
 	}
-	recv.MethodByName(method.Name).Call(args)
+	outs := recv.MethodByName(method.Name).Call(args)
+	if len(outs) == 0 {
+		return true
+	}
+	last := outs[len(outs)-1]
+	if last.Type().Implements(errorType) {
+		return last.IsNil()
+	}
+	return true
 }
 
 // TestFacadeCoverageDrive calls every exported facade method against the fake
@@ -264,6 +281,8 @@ func TestFacadeCoverageDrive(t *testing.T) {
 	defer closeAdapterClient(t, client)
 
 	refs := mintCoverageRefs(t, client)
+	coveragePanics = nil
+	coverageSuccesses = map[string]bool{}
 	facades := []any{
 		client.Groups(), client.Devices(), client.Tags(), client.Discovery(),
 		client.Inventory(), client.Tasks(), client.Policies(), client.Events(),
@@ -282,9 +301,20 @@ func TestFacadeCoverageDrive(t *testing.T) {
 				if strings.HasPrefix(method.Name, "String") || strings.HasPrefix(method.Name, "GoString") {
 					continue
 				}
-				callCoverageMethod(t, recv, method, refs)
+				if callCoverageMethod(t, recv, method, refs) {
+					coverageSuccesses[typ.String()+"."+method.Name] = true
+				}
 			}
 		}
+	}
+	t.Logf("facade panics total=%d succeeded=%d", len(coveragePanics), len(coverageSuccesses))
+	if len(coveragePanics) != 0 {
+		t.Fatalf("facade methods panicked (%d): %v", len(coveragePanics), coveragePanics[:min(len(coveragePanics), 10)])
+	}
+	// At least 300 distinct facade methods must succeed in at least one shape
+	// round; fewer means the transport or decode contract regressed.
+	if len(coverageSuccesses) < 300 {
+		t.Errorf("succeeded facade methods = %d, want >= 300", len(coverageSuccesses))
 	}
 }
 
