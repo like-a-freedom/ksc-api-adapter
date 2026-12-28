@@ -6,6 +6,12 @@ Go applications can import `github.com/like-a-freedom/ksc-api-adapter`. Other cl
 
 The default policy permits reads. See [enabling writes](docs/operations.md#enabling-writes) and the [verification record](docs/contract-review.md) before granting write access.
 
+## Linux binaries
+
+Choose a successful [Adapter CI run](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml) on `main`. Download the `linux-<commit>` artifact within 30 days. Unzip it and open the directory named after the first 12 characters of the commit ID.
+
+Run `sha256sum --check SHA256SUMS`. Extract `ksc-api-adapter-linux-amd64.tar.gz` for x86-64 or `ksc-api-adapter-linux-arm64.tar.gz` for ARM64. Run `./ksc-api-adapter --help` to check the installation. CI builds are unsigned.
+
 ## Common reads
 
 | HTTP | Go | Result |

@@ -135,7 +135,7 @@ The [test](../cmd/ksc-api-adapter/live_ksc_test.go) initializes temporary config
 
 **Pull request.** Run formatting, go vet, lint, race tests on a supported runner, contract checks and the redaction suite. Verify module contents, run go mod verify and [govulncheck](https://go.dev/doc/security/vuln/). Record scanner and database versions. Separate reachable findings from inventory reports. Untrusted changes get read-only permissions, no signing identity, no KSC credentials and no access to the lab host.
 
-**Push to main.** The separate packaging job checks both image builds, validates the archives and runs the amd64 image on the native runner. It does not publish artifacts, run the arm64 image or use KSC credentials. Execute the other platform and the live lab separately.
+**Push or manual run on main.** CI compares both Linux binaries with independent Go builds and tests the amd64 container. It uploads the unsigned archives, checksums, build record and OpenAPI file for 30 days. Each native runner verifies the checksums and runs its binary with `--help`. Test the arm64 container and KSC access separately.
 
 **Trusted candidate.** Build once from a clean immutable revision. Pin the Go toolchain, build tools, CI actions and image bases. Execute the following checks on an isolated runner with an operator-approved KSC installation or a separate lab with vendor terms accepted. Never accept vendor terms on behalf of arbitrary CI users. Use a unique project, fresh volumes, explicit network isolation and runtime secrets. Do not reuse a developer installation or grant untrusted code access to Docker.
 
