@@ -6,6 +6,7 @@
 > Kaspersky does not maintain or endorse this project. The project has no affiliation with Kaspersky.
 > Use it in a test environment. The default configuration allows reads only.
 
+[![Latest release](https://img.shields.io/github/v/release/like-a-freedom/ksc-api-adapter)](https://github.com/like-a-freedom/ksc-api-adapter/releases/latest)
 [![Adapter CI](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml/badge.svg?branch=main)](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/like-a-freedom/ksc-api-adapter.svg)](https://pkg.go.dev/github.com/like-a-freedom/ksc-api-adapter)
 [![Go version](https://img.shields.io/github/go-mod/go-version/like-a-freedom/ksc-api-adapter)](go.mod)
@@ -70,7 +71,7 @@ The local health check does not test the KSC login.
 Add the module to your Go project.
 
 ```sh
-go get github.com/like-a-freedom/ksc-api-adapter@main
+go get github.com/like-a-freedom/ksc-api-adapter@v0.1.0
 ```
 
 Pass a [configured client](docs/public-api.md) to your application code.
@@ -112,17 +113,26 @@ show what the tests covered. A [native method mapping](docs/native-coverage.md) 
 
 ## Linux binaries
 
-Choose a successful [Adapter CI run](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml) on `main`.
-Download the unsigned `linux-<commit>` artifact within 30 days. Unzip it and open the directory named after the first 12 characters of the commit ID.
-
-1. Run `sha256sum --check SHA256SUMS`. Stop if any check fails.
-2. Extract the archive for your CPU.
-3. Run `./ksc-api-adapter --help` and continue with [setup](#2-connect-to-ksc).
+Open the [latest release](https://github.com/like-a-freedom/ksc-api-adapter/releases/latest).
+Download the archive for your CPU and `SHA256SUMS` to an empty directory.
 
 | Linux CPU | Archive |
 | --- | --- |
 | x86-64 | `ksc-api-adapter-linux-amd64.tar.gz` |
 | ARM64 | `ksc-api-adapter-linux-arm64.tar.gz` |
+
+Check the download before you extract it. For ARM64, change `amd64` to `arm64`.
+
+```sh
+set -e
+archive=ksc-api-adapter-linux-amd64.tar.gz
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify "$archive" --repo like-a-freedom/ksc-api-adapter
+tar -xzf "$archive"
+./ksc-api-adapter --help
+```
+
+Continue with [setup](#2-connect-to-ksc). See the [changelog](CHANGELOG.md) for release details.
 
 For Docker, [build the images](docs/quality-and-release.md#local-linux-candidates) and [run the container](docs/operations.md#run-a-local-linux-image).
 

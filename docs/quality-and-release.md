@@ -1,8 +1,6 @@
 # Quality and release plan
 
-19 December 2026 · Checks for the implemented standalone profile and gates for a future release
-
-The current [contract](openapi.yaml) covers roots, device field discovery, direct lookup and bounded direct search with native display name filtering and ordering. The [CI workflow](../.github/workflows/adapter.yml) and [local KSC verification](standalone-validation.md#adapter-verification) exercise that scope. There is no published release or production image. Additional filters, sort keys and child navigation require separate evidence before inclusion.
+The [first standalone release](../CHANGELOG.md) targets KSC Linux 17 labs. See the [API contract](openapi.yaml), [CI workflow](../.github/workflows/adapter.yml) and [lab results](standalone-validation.md#adapter-verification) for the scope of each check. The release includes Linux archives. Build the container locally.
 
 ## Evidence per change
 
@@ -108,7 +106,7 @@ python3 -B scripts/prepare_preview.py \
   --public-key /private/path/preview-test.pub
 revision=$(git rev-parse HEAD | cut -c1-12)
 python3 -B scripts/prepare_preview.py \
-  --verify "dist/$revision-v0.2.0-local-preview" \
+  --verify "dist/$revision-v0.1.0-local-preview" \
   --public-key /private/path/preview-test.pub
 ```
 
@@ -135,7 +133,7 @@ The [test](../cmd/ksc-api-adapter/live_ksc_test.go) initializes temporary config
 
 **Pull request.** Run formatting, go vet, lint, race tests on a supported runner, contract checks and the redaction suite. Verify module contents, run go mod verify and [govulncheck](https://go.dev/doc/security/vuln/). Record scanner and database versions. Separate reachable findings from inventory reports. Untrusted changes get read-only permissions, no signing identity, no KSC credentials and no access to the lab host.
 
-**Push or manual run on main.** CI compares both Linux binaries with independent Go builds and tests the amd64 container. It uploads the unsigned archives, checksums, build record and OpenAPI file for 30 days. Each native runner verifies the checksums and runs its binary with `--help`. Test the arm64 container and KSC access separately.
+**Push or manual run on main.** CI compares both Linux binaries with independent Go builds and tests the amd64 container. It keeps the archives, checksums, build record and OpenAPI file for 30 days. After both native checks pass, GitHub signs a build provenance attestation for those files. Each native runner verifies the checksums and runs its binary with `--help`. Test the arm64 container and KSC access separately.
 
 **Trusted candidate.** Build once from a clean immutable revision. Pin the Go toolchain, build tools, CI actions and image bases. Execute the following checks on an isolated runner with an operator-approved KSC installation or a separate lab with vendor terms accepted. Never accept vendor terms on behalf of arbitrary CI users. Use a unique project, fresh volumes, explicit network isolation and runtime secrets. Do not reuse a developer installation or grant untrusted code access to Docker.
 
@@ -146,16 +144,16 @@ The [test](../cmd/ksc-api-adapter/live_ksc_test.go) initializes temporary config
 
 The [live matrix](validation-strategy.md#live-verification-matrix) remains authoritative for additional capabilities. Unshipped features such as uploads, gateway actions, telemetry export and writes are outside this release.
 
-## Version and publication
+## Criteria for production releases
 
-Use SemVer for the adapter distribution, starting with a proposed v0.2.0 preview. Keep the REST major, specification revision, Go module version and tested KSC builds explicit in each release manifest. A preview tag does not declare v1 stable. Keep the Go module aligned with the distribution while both ship together. Check exported Go compatibility independently of HTTP.
+Use SemVer for the adapter distribution, starting with v0.1.0 for the standalone module. Keep the REST major, specification revision, Go module version and tested KSC builds explicit in each release manifest. A preview tag does not declare v1 stable. Keep the Go module aligned with the distribution while both ship together. Check exported Go compatibility independently of HTTP.
 
 1. Produce platform binaries with fixed flags, trimmed paths and deterministic archive metadata. Record source revision, toolchain, flags and dependency digests. Rebuild on a clean runner and compare unsigned binary SHA-256 values. Compare image contents per architecture separately from timestamps, signatures and attestations. Investigate differences before claiming reproducibility.
 2. Generate an SPDX SBOM per binary distribution and [image platform](https://docs.docker.com/build/metadata/attestations/sbom/). Include OS packages and embedded Go dependencies as applicable. Produce SHA-256 checksums and provenance linking the exact artifacts to their source and build. Exclude KSC packages, test data and secrets.
 3. Sign the checksum manifest covering archives, specifications, SBOMs and provenance. Sign the image by immutable digest. Use a protected release identity and [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/) with the expected issuer and signer identity. Verify from a clean environment before promotion. Reject a modified artifact and an unexpected signer. Publish verification instructions and bundles alongside the release.
 4. Promote the tested digests without rebuilding. Publish supported platforms, known limits, upgrade and rollback instructions, and any deprecation notice with its explicit EOL instant. Never overwrite an existing version. Roll back to a previously verified digest and compatible configuration while preserving keys and target generation for an unchanged installation.
 
-## First community release decision
+## Initial inventory scope
 
 The [child group gate](resource-references.md#child-group-release-gate) was evaluated on KSC Linux 17.0.0.3992. The [observed identifiers and permissions](standalone-validation.md#child-group-identity) support a root-only release. Keep child navigation, child schemas and selectors out of the contract, Go exports, route registration and examples. Reconsider them only after the missing evidence is available. Verify the exact published profile before promotion.
 
