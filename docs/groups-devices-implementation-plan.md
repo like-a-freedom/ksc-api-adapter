@@ -1,11 +1,11 @@
 # Groups and Devices Implementation Plan
 
-26 December 2026 · Implements groups-and-devices of the [full read and write contract](full-contract.md) using the completed mechanics (`f88a7c8..f0d3ca1`) and live KSC Linux `17.0.0.3992` evidence from [standalone-validation.md](standalone-validation.md#live-mechanics-protocol-and-gate-checks-26-december-2026)
+26 December 2026 · Implements groups-and-devices of the [full read and write contract](full-contract.md) using the completed mechanics and live KSC Linux `17.0.0.3992` evidence from [standalone-validation.md](standalone-validation.md#live-mechanics-protocol-and-gate-checks-26-december-2026)
 
 ## Scope and guardrails
 
-- Baseline commit: `f0d3ca1` (mechanics complete, `CheckActionState` wire keys verified live against KSC Linux `17.0.0.3992`, `AsyncActionRunner` and `UploadChunked` verified live in `TestLiveMechanicsAsyncActionAndChunkedUpload`).
-- Zero external runtime dependencies in `adapter/go.mod`; import DAG enforced by `adapter/boundary_test.go`.
+- Baseline (mechanics complete, `CheckActionState` wire keys verified live against KSC Linux `17.0.0.3992`, `AsyncActionRunner` and `UploadChunked` verified live in `TestLiveMechanicsAsyncActionAndChunkedUpload`).
+- Zero external runtime dependencies in `go.mod`; import DAG enforced by `boundary_test.go`.
 - Existing 4 read routes (`listGroupRoots`, `listDeviceFields`, `getDevice`, `searchDevices`) remain 100% wire-compatible.
 - All groups-and-devices mutations default to **disabled** under `CapabilityPolicy` (read-only by default). Operators opt in per impact class or operation ID with a mandatory mode-0600 `audit_log_file`.
 - Child-group identity gate: live KSC Linux `17.0.0.3992` `GetGroupInfoEx` returns no GUID/UUID field and only 1-second timestamp precision (`creationDate`, `lastUpdate`). Delete-and-recreate assigned monotonic IDs (`28 -> 30 -> 31 -> 32`), but non-reuse across restarts/restores remains unproven. Child-group mutations therefore ship behind an explicit `groups.child.*` capability gate with strong `fp1:` fingerprint ETags and live reread verification.
@@ -26,14 +26,14 @@
 
 ### Slice 1 — Group & device native constants and `internal/kscapi` facade (`groups.go`, `devices.go`)
 
-- Add verified `HostGroup`, `WolSender`, `HostTagsApi`, `ListTags`, `CustomParams`, `HostMoveRules` method path constants to `adapter/internal/kscapi/constants.go`.
+- Add verified `HostGroup`, `WolSender`, `HostTagsApi`, `ListTags`, `CustomParams`, `HostMoveRules` method path constants to `internal/kscapi/constants.go`.
 - Implement `internal/kscapi/groups.go` (using exact live-verified `nGroup`, `nFlags: 1`, `pInfo`, and `strActionGuid` keys) with `FindGroups` (bounded `ChunkAccessor` + guaranteed release), `GetGroupInfoEx`, `AddGroup`, `UpdateGroup`, and `RemoveGroup` (running via `AsyncActionRunner`, mapping `KLBLAG_ERROR_CODE: 1219` to `ErrConflict`).
 - Implement `internal/kscapi/devices_write.go` for `MoveHostsToGroup`, `RemoveHosts` (strict Managed vs Unassigned split), `UpdateHost`, `UpdateHostsMultiple`, and `WolSender.SendWolSignal`.
 - **Gate 1:** `go test -race ./internal/kscapi/...` with fake TLS peers plus opt-in live test creating, updating, renaming, rejecting non-empty delete (`409`), and deleting disposable empty groups against `kscl17-server-1`.
 
 ### Slice 2 — Root groups-and-devices descriptors, versioned `grp_1_` / `dev_1_` helpers, and `Client.Groups()` / `Client.Devices()` facades
 
-- Register `OperationDescriptor` entries in `adapter/descriptors.go` for core groups-and-devices operations (dotted Go IDs + camelCase `OpenAPIOperationID`s):
+- Register `OperationDescriptor` entries in `descriptors.go` for core groups-and-devices operations (dotted Go IDs + camelCase `OpenAPIOperationID`s):
   - Groups: `groups.get`, `groups.children.list`, `groups.create`, `groups.update`, `groups.delete`.
   - Devices: `devices.move`, `devices.update`, `devices.delete`, `devices.wol.send`.
 - Compute deterministic strong `fp1:` ETags over canonical writable fields (`name`, `parentId` for groups; writable host attributes for devices).
@@ -42,7 +42,7 @@
 
 ### Slice 3 — HTTP routes, verb-preserving `/preview`, and `openapi.yaml` updates
 
-- Wire thin groups-and-devices route binders in `adapter/internal/httpapi/groups.go` and `adapter/internal/httpapi/devices.go` through `executeWritePipeline`:
+- Wire thin groups-and-devices route binders in `internal/httpapi/groups.go` and `internal/httpapi/devices.go` through `executeWritePipeline`:
   - `GET /v1/groups/{ref}`, `GET /v1/groups/{ref}/children`
   - `POST /v1/groups` (+ `POST /v1/groups/preview`)
   - `PATCH /v1/groups/{ref}` (+ `PATCH /v1/groups/{ref}/preview`)
@@ -51,7 +51,7 @@
   - `PATCH /v1/devices/{ref}` (+ `PATCH /v1/devices/{ref}/preview`)
   - `DELETE /v1/devices/{ref}` (+ `DELETE /v1/devices/{ref}/preview`, refuses Managed hosts with `409 Conflict`)
   - `POST /v1/devices/{ref}/wol` (+ `POST /v1/devices/{ref}/wol/preview`)
-- Update `adapter/docs/openapi.yaml` in lockstep with exact Go descriptor IDs (Contract-First parity).
+- Update `docs/openapi.yaml` in lockstep with exact Go descriptor IDs (Contract-First parity).
 - **Gate 3:** Full `httpapi` matrix tests (`403` before `428`/MAC, `404` invalid MAC, `412` stale `If-Match`, `428` missing mandatory `If-Match`, `400` `Idempotency-Key` / invalid `If-Match` / invalid `Prefer`, `409` non-empty group and Managed-host delete, `502`/`504` `outcome: "unknown"`, redaction canaries).
 
 ### Subdomain probes — Remaining groups-and-devices subdomains (after slices 1–3 pass live acceptance)

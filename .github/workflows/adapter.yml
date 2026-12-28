@@ -36,8 +36,40 @@ jobs:
           version: v2.16.0
           args: --build-tags=live,contract ./...
 
-      - name: go test -race
-        run: go test -race -count=1 -tags=live ./...
+      - name: Test with race detection and report Go statement coverage
+        run: |
+          go test -race -count=1 -tags=live -covermode=atomic -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out > "$RUNNER_TEMP/coverage.txt"
+          tail -1 "$RUNNER_TEMP/coverage.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the Go coverage profile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-${{ github.sha }}
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check whether Codecov is configured
+        id: codecov
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CODECOV_ENABLED == 'true'
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          if [ -n "$CODECOV_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Codecov upload skipped. CODECOV_TOKEN is missing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the Go profile to Codecov
+        if: steps.codecov.outputs.ready == 'true'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out
+          disable_search: true
+          fail_ci_if_error: true
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -32,3 +32,6 @@ go.work
 # Local candidate binaries and packaging work.
 /dist/
 /scripts/__pycache__/
+
+/reader-password
+/verified-ksc.pem

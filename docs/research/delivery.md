@@ -326,4 +326,4 @@ All responses below were returned with **HTTP 200**:
 - **Safe replay (62 methods):** read-only metadata, status, and bounded chunk/info queries.
 - **Replay-unsafe (98 methods):** mutations, uploads/cancels, async job triggers, EULA acceptance/decline, patch/vulnerability approvals, license install/uninstall/sync, and iterator creation (`LicenseKeys.EnumKeys`, `LicenseKeys.AcquireKeyHosts`).
 
-See `adapter/internal/kscapi/packages_api.go` for the exact method constants, codecs, and `deliveryMethodPolicies()` map.
+See `internal/kscapi/packages_api.go` for the exact method constants, codecs, and `deliveryMethodPolicies()` map.

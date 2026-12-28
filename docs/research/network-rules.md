@@ -1,6 +1,6 @@
 # Network, move rule, subnet, and AD OU wire shapes
 
-26 December 2026 · Live probe against KSC Linux `17.0.0.3992` (`kscl17-server-1` at `https://ksc.localhost:13299`) · Pure-Go implementation: `adapter/internal/kscapi/network_rules.go`
+26 December 2026 · Live probe against KSC Linux `17.0.0.3992` (`kscl17-server-1` at `https://ksc.localhost:13299`) · Pure-Go implementation: `internal/kscapi/network_rules.go`
 
 ## Sources
 

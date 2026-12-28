@@ -193,14 +193,14 @@ All `HostTasks` methods take `strSrvObjId` (server-side host task accessor ID ob
 
 ## `registry.go` / `transport.go` allowlist entries (all 45 methods)
 
-Flag legend (matching `methodPolicy` in `adapter/internal/kscapi/registry.go`):
+Flag legend (matching `methodPolicy` in `internal/kscapi/registry.go`):
 - `replayUnsafe: false`: safe to replay once after confirmed `AuthSessionExpired` (pure scalar/metadata reads with no server-side handle creation or side effects).
 - `replayUnsafe: true`: must **not** be replayed automatically (mutating calls, triggers, iterator allocators, iterator next-step mutators, cleanup acks, secret protectors).
 - `ackOnly`: expects strictly empty JSON object `{}` (`emptyAcknowledgement(body)`).
 - `allowNull`: passes envelope to `rpc.decode` even when `PxgRetVal` is empty or `null`.
 - `rawDecode`: calls `rpc.decodeRaw(body)` for non-`PxgRetVal` or multi-key out-parameter envelopes (`strTaskIteratorId`, `strHostIteratorId`, `strIteratorId`, `pTaskData`, `pCommitInfo`, `pHostStatus`, `pParHostStatus`).
 
-Note: `taskMethodPolicies()` in `adapter/internal/kscapi/tasks.go` returns `map[string]methodPolicy` encoding this exact table and is asserted complete (45 unique methods) by unit tests.
+Note: `taskMethodPolicies()` in `internal/kscapi/tasks.go` returns `map[string]methodPolicy` encoding this exact table and is asserted complete (45 unique methods) by unit tests.
 
 | Method path | `replayUnsafe` | `ackOnly` | `allowNull` | `rawDecode` | Notes |
 | --- | --- | --- | --- | --- | --- |

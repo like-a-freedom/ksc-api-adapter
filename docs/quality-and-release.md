@@ -46,9 +46,9 @@ Keep [OpenAPI](openapi.yaml) authoritative for paths, parameters and wire shapes
 4. Compare each advertised type, operator and sort capability with the authorized catalog for the fixture. Verify advertised operations execute and unavailable ones are rejected before native search. Keep this table in one place in the Go implementation.
 5. For an incompatible change follow the [major migration and EOL policy](rest-conventions.md#moving-to-another-major). Maintain the previous contract through its published support window.
 
-oasdiff v1.46.0 reported no breaking schema changes against unpublished revision `6285b72`. There is a behavioral change. Clients requesting literal constraints must now send both `name` and `include=constraints`. A named query alone returns compact metadata.
+oasdiff v1.46.0 reported no breaking schema changes against an earlier draft. There is a behavioral change. Clients requesting literal constraints must now send both `name` and `include=constraints`. A named query alone returns compact metadata.
 
-An earlier implementation review compared the specification to the unpublished draft at `bf103ed` with oasdiff v1.46.0. Its nine breaking changes remove three unrouted operations (children, fields and detail), two unsupported search members (`filter` and `sort`) and three unavailable field values, and limit the projection to one field. Four warnings cover the group-reference pattern and composition of response schemas. That historical comparison predates field discovery, direct lookup, filtering and ordering. Repeat the comparison for each candidate. Clients generated from the older draft need regeneration.
+An earlier implementation review compared the specification to the initial draft with oasdiff v1.46.0. Its nine breaking changes remove three unrouted operations (children, fields and detail), two unsupported search members (`filter` and `sort`) and three unavailable field values, and limit the projection to one field. Four warnings cover the group-reference pattern and composition of response schemas. That historical comparison predates field discovery, direct lookup, filtering and ordering. Repeat the comparison for each candidate. Clients generated from the older draft need regeneration.
 
 ## Review regression checks
 

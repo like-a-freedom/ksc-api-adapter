@@ -1,41 +1,138 @@
-# ksc-api-adapter
+# KSC API adapter
 
-This Go module and HTTPS service connect to Kaspersky Security Center Linux 17. This community project has no affiliation with Kaspersky.
+> [!WARNING]
+> **Unofficial community project for Kaspersky Security Center Linux 17.**
+>
+> Kaspersky does not maintain or endorse this project. The project has no affiliation with Kaspersky.
+> Use it in a test environment. The default configuration allows reads only.
 
-Go applications can import `github.com/like-a-freedom/ksc-api-adapter`. Other clients can use the [HTTP API](docs/openapi.yaml). Both use the same operation catalog and access policy.
+[![Adapter CI](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml/badge.svg?branch=main)](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/like-a-freedom/ksc-api-adapter.svg)](https://pkg.go.dev/github.com/like-a-freedom/ksc-api-adapter)
+[![Go version](https://img.shields.io/github/go-mod/go-version/like-a-freedom/ksc-api-adapter)](go.mod)
+[![Go coverage on Codecov](https://codecov.io/gh/like-a-freedom/ksc-api-adapter/branch/main/graph/badge.svg)](https://codecov.io/gh/like-a-freedom/ksc-api-adapter)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-The default policy permits reads. See [enabling writes](docs/operations.md#enabling-writes) and the [verification record](docs/contract-review.md) before granting write access.
+Use the Go client or run the HTTPS service to query devices, manage groups and work with tasks and policies.
+The adapter handles KSC login, sessions and cleanup. HTTP clients can send each request independently.
 
-## Linux binaries
-
-Choose a successful [Adapter CI run](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml) on `main`. Download the `linux-<commit>` artifact within 30 days. Unzip it and open the directory named after the first 12 characters of the commit ID.
-
-Run `sha256sum --check SHA256SUMS`. Extract `ksc-api-adapter-linux-amd64.tar.gz` for x86-64 or `ksc-api-adapter-linux-arm64.tar.gz` for ARM64. Run `./ksc-api-adapter --help` to check the installation. CI builds are unsigned.
-
-## Common reads
-
-| HTTP | Go | Result |
-| --- | --- | --- |
-| `GET /v1/groups/roots` | `client.Groups().Roots(ctx)` | Managed and unassigned roots with stable references |
-| `GET /v1/devices/fields` | `client.Devices().DescribeFields(ctx, query)` | Enabled fields by name and intended use |
-| `GET /v1/devices/{ref}` | `client.Devices().Get(ctx, ref, nil)` | One current device with verified identity and group access |
-| `POST /v1/devices/search` | `client.Devices().Search(ctx, query)` | Direct members of one root with display names, identity evidence and coverage |
-
-Search accepts `group`, optional `fields` (defaults to `display_name`, `fqdn`, `status` and `last_seen`), an optional `display_name` equality filter, native display name ordering and optional `limit`. Always inspect `coverage`. An empty root says nothing about subgroups. The server owns KSC sessions and result handles. Each HTTP request can run on a fresh instance with the same configuration.
+[First request](#start-here) · [Go client](#go-client) · [Linux binaries](#linux-binaries) · [OpenAPI](docs/openapi.yaml) · [Documentation](docs/README.md)
 
 ## Start here
 
-Build the service from the root of this repository.
+You need a KSC Linux 17 server, a restricted account and a private file that contains its password.
+For the example below, give the account read access to both root groups.
 
-Build with Go 1.27.5. The adapter has no third-party Go dependencies.
+### 1. Build the service
+
+Use Go 1.27.5 or download a [Linux binary](#linux-binaries). The Go module has no third-party dependencies.
 
 ```sh
+git clone https://github.com/like-a-freedom/ksc-api-adapter.git
+cd ksc-api-adapter
 go build -trimpath -o ksc-api-adapter ./cmd/ksc-api-adapter
-go test -race -count=1 ./...
 ```
 
-Follow [local setup](docs/operations.md) for `init`, `serve` and `healthcheck`. For Docker, [build both Linux images](docs/quality-and-release.md#local-linux-candidates) and [start the local container](docs/operations.md#run-a-local-linux-image). Then try the [bounded search](docs/device-search-http.md). The server exposes local liveness and readiness probes. A probe does not test the KSC account.
+### 2. Connect to KSC
 
-- [OpenAPI](docs/openapi.yaml) and [Go usage](docs/public-api.md) describe the implemented profile.
-- [KSC 17 lab results](docs/standalone-validation.md#adapter-verification) and [verification commands](docs/quality-and-release.md#evidence-per-change) separate tested configurations from release requirements.
-- The [documentation index](docs/README.md) links to the architecture and longer-term design. Richer filters, and MCP remain future work.
+Replace the example host, account and file paths. Use a verified CA certificate for your KSC server.
+If the system already trusts that certificate, omit `--ca-file`.
+
+```sh
+./ksc-api-adapter init --dir ./adapter \
+  --endpoint https://ksc.example.invalid:13299 --account reader \
+  --password-file ./reader-password --ca-file ./verified-ksc.pem
+./ksc-api-adapter serve --config ./adapter/config.json
+```
+
+Run `init` once. It saves the operator token, TLS key and other private files in `./adapter`.
+To restart the service, run only the `serve` command.
+
+### 3. Read the root groups
+
+Open a second terminal in the same directory. Keep shell tracing off so the token stays out of logs.
+
+```sh
+set +x
+printf 'Authorization: Bearer %s\\n' "$(cat ./adapter/operator.token)" |
+  curl --noproxy '*' --fail-with-body --silent --show-error \
+    --cacert ./adapter/tls.crt --header @- https://127.0.0.1:8443/v1/groups/roots
+```
+
+Look for `managed` and `unassigned` in the `items` array. Use the `ref` from either group to
+[search its direct members](docs/device-search-http.md). Check `coverage` before you use the results.
+An empty group can still have devices in its subgroups.
+
+If the request fails, check the [account, certificate and file permissions](docs/operations.md).
+The local health check does not test the KSC login.
+
+## Go client
+
+Add the module to your Go project.
+
+```sh
+go get github.com/like-a-freedom/ksc-api-adapter@main
+```
+
+Pass a [configured client](docs/public-api.md) to your application code.
+
+```go
+package inventory
+
+import (
+    "context"
+
+    adapter "github.com/like-a-freedom/ksc-api-adapter"
+)
+
+func Roots(ctx context.Context, client *adapter.Client) (adapter.RootPage, error) {
+    return client.Groups().Roots(ctx)
+}
+```
+
+## Common reads
+
+| Task | HTTPS | Go |
+| --- | --- | --- |
+| Find the two roots | `GET /v1/groups/roots` | `client.Groups().Roots(ctx)` |
+| List available fields and operators | `GET /v1/devices/fields` | `client.Devices().DescribeFields(ctx, query)` |
+| Read a device by reference | `GET /v1/devices/{ref}` | `client.Devices().Get(ctx, ref, nil)` |
+| Search direct group members | `POST /v1/devices/search` | `client.Devices().Search(ctx, query)` |
+
+By default, search returns `display_name`, `fqdn`, `status` and `last_seen`.
+You can select fields, filter by exact display name, order by display name and limit the result.
+
+## Write access
+
+Review the [write policy](docs/operations.md#enabling-writes) before you allow changes.
+Grant only the operations your application needs. Check the [OpenAPI contract](docs/openapi.yaml)
+for preview requests and version checks. If a write has an unknown outcome, check KSC before you retry.
+
+The [verification record](docs/contract-review.md) and [lab results](docs/standalone-validation.md)
+show what the tests covered. A [native method mapping](docs/native-coverage.md) alone does not confirm that an operation works on your server.
+
+## Linux binaries
+
+Choose a successful [Adapter CI run](https://github.com/like-a-freedom/ksc-api-adapter/actions/workflows/adapter.yml) on `main`.
+Download the unsigned `linux-<commit>` artifact within 30 days. Unzip it and open the directory named after the first 12 characters of the commit ID.
+
+1. Run `sha256sum --check SHA256SUMS`. Stop if any check fails.
+2. Extract the archive for your CPU.
+3. Run `./ksc-api-adapter --help` and continue with [setup](#2-connect-to-ksc).
+
+| Linux CPU | Archive |
+| --- | --- |
+| x86-64 | `ksc-api-adapter-linux-amd64.tar.gz` |
+| ARM64 | `ksc-api-adapter-linux-arm64.tar.gz` |
+
+For Docker, [build the images](docs/quality-and-release.md#local-linux-candidates) and [run the container](docs/operations.md#run-a-local-linux-image).
+
+## Tests and coverage
+
+```sh
+go test -race -count=1 -tags=live -covermode=atomic -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```
+
+CI reports Go statement coverage in the job summary. The Codecov badge needs a [configured upload token](CONTRIBUTING.md#coverage). Download `go-coverage-<commit>` for the full profile.
+Live tests require a [separate lab setup](docs/quality-and-release.md#ci-and-the-live-lab).
+See [Contributing](CONTRIBUTING.md) for the other checks.

@@ -19,7 +19,7 @@ The owner delegated these decisions and requested a strict review and autonomous
 | [Zalando RESTful API guidelines](https://opensource.zalando.com/restful-api-guidelines/) | Current | Verb-free URLs, counterpoint on actions |
 | [MCP Tasks extension 2026-07-28](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks) | MCP extension | Future MCP layer over long work |
 | [KSC 17 research](research/resource-lifetimes.md) (`resource-lifetimes`, `data-and-settings`, `errors`, `files`, `authorization`) | Project research | What KSC 17 tracks, persists and constrains |
-| Existing Go codebase (`adapter/client.go`, `internal/httpapi`, `internal/strictjson`, `internal/config`, `boundary_test.go`) | Implemented read profile | Hard invariants that writes must not break |
+| Existing Go codebase (`client.go`, `internal/httpapi`, `internal/strictjson`, `internal/config`, `boundary_test.go`) | Implemented read profile | Hard invariants that writes must not break |
 
 The common thread across HTTP and cloud API guidelines: a long operation is modelled as a server-owned resource, and concurrent edits are caught by a server-issued tag. Both patterns assume durable server state. In this project that server is KSC, not the adapter.
 
@@ -51,7 +51,7 @@ The common thread across HTTP and cloud API guidelines: a long operation is mode
 
 **Facts from KSC and existing code.**
 - KSC async actions (`AsyncActionStateChecker`) can only be polled on the TCP connection that started them, the final poll consumes the result, and accumulated unpolled actions can close the connection. Whether work continues after session closure is [unverified](research/resource-lifetimes.md).
-- Existing code serializes ordinary operations behind a single `gate` slot (`adapter/client.go`), defaults `operation_timeout_ms` to 15 s and `server_write_timeout_ms` to 20 s (`adapter/internal/config/config.go`), and enforces `shutdown_timeout_ms < 30 s`.
+- Existing code serializes ordinary operations behind a single `gate` slot (`client.go`), defaults `operation_timeout_ms` to 15 s and `server_write_timeout_ms` to 20 s (`internal/config/config.go`), and enforces `shutdown_timeout_ms < 30 s`.
 - Holding the single ordinary `gate` for a 120-second `Prefer: wait` action would cause head-of-line blocking across every read and fast write on that instance, and the fixed 20 s `http.Server.WriteTimeout` would sever the response socket early.
 
 **Decision.** Two isolated execution lanes, per-request write deadlines via `http.ResponseController`, and KSC tasks as the only durable job store. Never an in-process action table.

@@ -4,7 +4,7 @@
 
 ## Priorities
 
-1. **Standalone KSC Linux 17.** Serve community users against the public packages and their bundled IAM. Validate the public build in the [standalone lab](standalone-validation.md).
+Use the public KSC Linux 17 packages and their bundled IAM. Validate the public build in the [standalone lab](standalone-validation.md).
 
 REST is the primary external contract. The Go package remains usable in process. Each ordinary HTTP request must work on a fresh instance with no preceding HTTP exchange. The adapter may reuse a valid private session but callers never maintain it. Only explicit resource references, supported continuations, independently addressable work and event checkpoints carry state between calls. No shared session store, sticky routing, broker or distributed scheduler is planned.
 

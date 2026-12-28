@@ -331,7 +331,7 @@ All errors below were returned with **HTTP 200** inside `PxgError`:
 
 ## Exact `registry.go` allowlist entries
 
-Implemented by `accessTopologyMethodPolicies() map[string]methodPolicy` in `adapter/internal/kscapi/access_control.go`. To register in `registry.go`, add:
+Implemented by `accessTopologyMethodPolicies() map[string]methodPolicy` in `internal/kscapi/access_control.go`. To register in `registry.go`, add:
 
 ```go
 registerMethodPolicies(accessTopologyMethodPolicies())

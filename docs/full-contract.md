@@ -174,7 +174,7 @@ The adapter contains no job queue, scheduler, persistent execution store or in-p
 
 ### Two-lane concurrency isolation
 
-To prevent long async polling or binary transfers from starving ordinary reads and writes behind the single client gate (`adapter/client.go`):
+To prevent long async polling or binary transfers from starving ordinary reads and writes behind the single client gate (`client.go`):
 
 1. **Ordinary lane (`gate`, capacity 1):** Bounded reads, bounded writes and KSC task launches. Bound by `operation_timeout_ms` (default 15 s).
 2. **Async-action and transfer lane (`asyncGate`, configurable capacity, default 1, max 4):** Connection-bound `AsyncActionStateChecker` actions and file transfers. Each slot owns a dedicated `ClientConn` that is closed (never returned to the ordinary pool) if its state becomes uncertain.

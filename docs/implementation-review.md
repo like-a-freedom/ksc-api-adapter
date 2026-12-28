@@ -1,12 +1,12 @@
 # Standalone adapter implementation review
 
-18 December 2026 · Reviewed `59fc301..bf103ed` · Corrections verified through `285fea5`
+18 December 2026 · Corrections verified
 
 The review follows both public reads from the [service](../cmd/ksc-api-adapter) through the [Go API](public-api.md) to KSC and back. The two independent reviews below overlap on queue deadlines. Their counts exclude the subsequent live investigation and regression work.
 
 ## Standards
 
-| Priority | Finding at `bf103ed` | Resolution and evidence |
+| Priority | Finding | Resolution and evidence |
 | --- | --- | --- |
 | P1 | Exported credential fields disclosed account and password through JSON, violating the [credential contract](client-contract.md#3-credentials-on-demand). | Private values created with `PasswordCredentials`. [Formatting tests](../client_test.go) cover credentials, errors by pointer and value, JSON and slog. |
 | P1 | The HTTP admission queue sat outside the [operation timeout](client-contract.md#6-limits). | Start the deadline before body parsing and admission. [Queue and slow-body tests](../internal/httpapi/handler_test.go) assert expiry without native work. |
@@ -18,7 +18,7 @@ The review follows both public reads from the [service](../cmd/ksc-api-adapter) 
 
 ## Spec
 
-| Priority | Contract and discrepancy at `bf103ed` | Resolution and evidence |
+| Priority | Contract and discrepancy | Resolution and evidence |
 | --- | --- | --- |
 | P1 | [“Start the operation deadline before waiting.”](ksc-transport.md#concurrency-decision) The HTTP queue started waiting first. | [The handler](../internal/httpapi/handler.go) uses the same deadline for validation, admission and the library call. Draining wakes queued callers. |
 | P2 | [“Operation, original session”](ksc-transport.md#connection-and-session-ownership) was violated when a session crossed its age threshold during chunk traversal. | [SearchHosts](../internal/kscapi/hostgroup.go) owns acquisition through release. [Session tests](../internal/kscapi/hostgroup_test.go) cover age rotation and expiry without replay. |
