@@ -106,7 +106,7 @@ python3 -B scripts/prepare_preview.py \
   --public-key /private/path/preview-test.pub
 revision=$(git rev-parse HEAD | cut -c1-12)
 python3 -B scripts/prepare_preview.py \
-  --verify "dist/$revision-v0.1.0-local-preview" \
+  --verify "dist/$revision-v0.1.1-local-preview" \
   --public-key /private/path/preview-test.pub
 ```
 
