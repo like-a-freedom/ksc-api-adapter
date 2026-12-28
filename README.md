@@ -1,6 +1,12 @@
 # ksc-api-adapter
 
-A community Go library and HTTPS service for standalone Kaspersky Security Center Linux 17. The default policy permits reads. See [enabling writes](docs/operations.md#enabling-writes) before granting any write access. This module lives in [KSC in a Box](../README.md). The [lab launcher](../README.md#first-start) builds it by default. Run the standalone commands below from this directory. The table lists the original discovery and device reads. See the [contract review](docs/contract-review.md) for extended operations, live evidence and remaining limits.
+This Go module and HTTPS service connect to Kaspersky Security Center Linux 17. This community project has no affiliation with Kaspersky.
+
+Go applications can import `github.com/like-a-freedom/ksc-api-adapter`. Other clients can use the [HTTP API](docs/openapi.yaml). Both use the same operation catalog and access policy.
+
+The default policy permits reads. See [enabling writes](docs/operations.md#enabling-writes) and the [verification record](docs/contract-review.md) before granting write access.
+
+## Common reads
 
 | HTTP | Go | Result |
 | --- | --- | --- |
@@ -13,7 +19,7 @@ Search accepts `group`, optional `fields` (defaults to `display_name`, `fqdn`, `
 
 ## Start here
 
-Run the standalone commands below from this module directory.
+Build the service from the root of this repository.
 
 Build with Go 1.27.5. The adapter has no third-party Go dependencies.
 

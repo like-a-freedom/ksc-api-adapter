@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "ksc_version": "17.0.0.3992",
-  "source": "adapter/docs/native-coverage.md",
+  "source": "docs/native-coverage.md",
   "total_methods": 899,
   "summary_by_table_disposition": {
     "expose": 704,

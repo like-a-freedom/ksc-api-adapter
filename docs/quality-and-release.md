@@ -2,7 +2,7 @@
 
 19 December 2026 · Checks for the implemented standalone profile and gates for a future release
 
-The current [contract](openapi.yaml) covers roots, device field discovery, direct lookup and bounded direct search with native display name filtering and ordering. The [CI workflow](../../.github/workflows/adapter.yml) and [local KSC verification](standalone-validation.md#adapter-verification) exercise that scope. There is no published release or production image. Additional filters, sort keys and child navigation require separate evidence before inclusion.
+The current [contract](openapi.yaml) covers roots, device field discovery, direct lookup and bounded direct search with native display name filtering and ordering. The [CI workflow](../.github/workflows/adapter.yml) and [local KSC verification](standalone-validation.md#adapter-verification) exercise that scope. There is no published release or production image. Additional filters, sort keys and child navigation require separate evidence before inclusion.
 
 ## Evidence per change
 
@@ -66,7 +66,7 @@ The [independent review](independent-technical-review.md) and [second-round tech
 
 ## Local Linux candidates
 
-Use a clean tracked checkout, Git, Go 1.27.5, Python 3.13 and a local Docker engine with Buildx. Run from the `adapter/` directory. The [packager](../scripts/build_candidate.py) uses a Git archive of `HEAD`, which excludes untracked files. It checks that BuildKit exposes only `go.mod`, `NOTICES.txt` and production Go sources to `COPY`, excluding test files and the controlled KSC peer.
+Use a clean tracked checkout, Git, Go 1.27.5, Python 3.13 and a local Docker engine with Buildx. Run from the repository root. The [packager](../scripts/build_candidate.py) uses a Git archive of `HEAD`, which excludes untracked files. It checks that BuildKit exposes only `go.mod`, `NOTICES.txt` and production Go sources to `COPY`, excluding test files and the controlled KSC peer.
 
 The packager refuses to overwrite an existing output directory. It checks both local tags for conflicts before creating either. If tagging or the final directory rename fails, it attempts to remove only the tags it created that still point to the same images. Run one build at a time for a given revision on a shared daemon.
 

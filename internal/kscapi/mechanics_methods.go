@@ -1,7 +1,7 @@
 package kscapi
 
 // KSC OpenAPI v1.0 method paths for the remaining internal mechanics
-// methods listed in adapter/docs/coverage-manifest.json. These constants
+// methods listed in docs/coverage-manifest.json. These constants
 // record the documented method paths without adding them to the transport
 // allowlist or changing runtime behavior.
 const (

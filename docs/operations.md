@@ -108,7 +108,7 @@ Linux checks effective POSIX ACL permissions against root, the runtime UID and t
 
 The [candidate build](quality-and-release.md#local-linux-candidates) loads an amd64 and an arm64 image into the local Docker engine. The [image](../Dockerfile) contains the static executable, license notices and system CA bundle. Its default user is `65532:65532`. The default command is `serve`. The image runs from `/`, so the default configuration path resolves to `/adapter/config.json`. Its [health check](https://docs.docker.com/reference/dockerfile/#healthcheck) runs the same executable every second during startup, then every 30 seconds.
 
-Use a local Linux container engine with [loopback port publishing](https://docs.docker.com/engine/network/port-publishing/) on Docker 28 or later. Select the local image from the `adapter/` directory after building it.
+Use a local Linux container engine with [loopback port publishing](https://docs.docker.com/engine/network/port-publishing/) on Docker 28 or later. Select the local image from the repository root after building it.
 
 ```sh
 revision=$(git rev-parse HEAD | cut -c1-12)
