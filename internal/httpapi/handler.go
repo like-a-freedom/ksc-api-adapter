@@ -396,6 +396,16 @@ func (h *Handler) writeOperationErrorWithWarnings(w http.ResponseWriter, request
 	writeProblem(w, status, code, title, requestID, operationErrorPath(err), renderWarningsWithRequestID(warnings, requestID), extra)
 }
 
+// nativeTransportError is the structural subset of the native transport
+// error used for problem mapping. The package boundary test forbids
+// importing the native package here, so the concrete type is matched
+// by interface instead of by name.
+type nativeTransportError interface {
+	error
+	Unavailable() bool
+	ResourceUnavailable() bool
+}
+
 func operationProblem(err error) (int, string, string) {
 	var apiErr *adapter.Error
 	if errors.As(err, &apiErr) {
@@ -441,6 +451,22 @@ func operationProblem(err error) (int, string, string) {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusGatewayTimeout, "upstream_timeout", "Operation deadline exceeded"
+	}
+	// Generic facades return raw native transport errors. The import
+	// boundary forbids naming the native type here, so match its
+	// classification interface structurally and map like upstreamError
+	// does at the SDK layer instead of leaking a 500. Budget-exceeded
+	// native errors fall through to the generic upstream mapping.
+	var native nativeTransportError
+	if errors.As(err, &native) {
+		switch {
+		case native.Unavailable():
+			return http.StatusServiceUnavailable, string(adapter.ErrUnavailable), "KSC is temporarily unavailable"
+		case native.ResourceUnavailable():
+			return http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found"
+		default:
+			return http.StatusBadGateway, string(adapter.ErrUpstreamError), "The KSC operation failed"
+		}
 	}
 	return http.StatusInternalServerError, string(adapter.ErrInternalError), "The operation failed"
 }
