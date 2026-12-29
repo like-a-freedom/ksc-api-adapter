@@ -119,6 +119,16 @@ for action in task_control_previews:
     check(schema_ref_name(request["content"]["application/json"]["schema"]) == "EmptyRequest", f"{action} preview accepts empty JSON")
     check(schema_ref_name(operation_schema(path, "post")) == "Preview", f"{action} preview response")
 
+    write_path = f"/v1/tasks/{{ref}}/{action}"
+    write_params = [p.get("$ref") for p in spec["paths"][write_path]["post"].get("parameters", [])]
+    check("#/components/parameters/IfMatchRequired" in write_params, f"{action} requires IfMatchRequired")
+    check("#/components/parameters/IfMatch" not in write_params, f"{action} must not use optional IfMatch")
+    check(schema_ref_name(operation_schema(write_path, "post")) == "TaskControlOutcome", f"{action} outcome schema")
+
+task_run_params = [p.get("$ref") for p in spec["paths"]["/v1/tasks/{ref}/run"]["post"].get("parameters", [])]
+check("#/components/parameters/IfMatch" in task_run_params, "run keeps optional IfMatch")
+check("#/components/parameters/IfMatchRequired" not in task_run_params, "run stays separate from IfMatchRequired")
+
 required_new_routes = {
     "/v1/groups/{ref}/policy-assignments",
     "/v1/groups/{ref}/policy-assignments/effective",

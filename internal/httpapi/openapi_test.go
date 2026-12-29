@@ -284,6 +284,20 @@ func TestOpenAPIContract(t *testing.T) {
 					t.Fatalf("%s preview with body %q: HTTP %d: %s", action, body, response.Code, response.Body.String())
 				}
 				record(http.MethodPost, "/v1/tasks/{ref}/"+action+"/preview", response, body)
+				if body == "" {
+					var preview struct {
+						ETag string `json:"etag"`
+					}
+					if err := json.Unmarshal(response.Body.Bytes(), &preview); err != nil || preview.ETag == "" {
+						t.Fatalf("%s preview ETag: %v", action, err)
+					}
+					writePath := "/v1/tasks/" + ref.String() + "/" + action
+					writeResp := taskControlRequest(h, http.MethodPost, writePath, preview.ETag)
+					if writeResp.Code != http.StatusOK {
+						t.Fatalf("%s write: HTTP %d: %s", action, writeResp.Code, writeResp.Body.String())
+					}
+					record(http.MethodPost, "/v1/tasks/{ref}/"+action, writeResp, "")
+				}
 			}
 		}
 	})

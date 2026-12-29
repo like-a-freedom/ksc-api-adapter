@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -113,23 +115,96 @@ func TestTaskControlRechecksDeploymentConfigurationBeforeDispatch(t *testing.T) 
 }
 
 func TestTaskControlWriteRequiresIfMatch(t *testing.T) {
-	state := &taskControlHTTPState{paused: 1}
-	client := newTaskControlHTTPClient(t, state)
-	defer closeHTTPTestClient(t, client)
-	h := newTaskControlHTTPHandler(t, client)
-	ref, err := client.EncodeResourceRef(adapter.RefKindTask, "task-1")
+	cases := []struct {
+		action  string
+		running int
+		paused  int
+	}{
+		{action: "suspend", running: 1},
+		{action: "resume", paused: 1},
+		{action: "cancel", running: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.action, func(t *testing.T) {
+			state := &taskControlHTTPState{running: tc.running, paused: tc.paused}
+			client := newTaskControlHTTPClient(t, state)
+			defer closeHTTPTestClient(t, client)
+			h := newTaskControlHTTPHandler(t, client)
+			ref, err := client.EncodeResourceRef(adapter.RefKindTask, "task-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			write := taskControlRequest(h, http.MethodPost, "/v1/tasks/"+ref.String()+"/"+tc.action, "")
+			if write.Code != http.StatusPreconditionRequired {
+				t.Fatalf("%s without If-Match = %d, want 428: %s", tc.action, write.Code, write.Body.String())
+			}
+			state.mu.Lock()
+			defer state.mu.Unlock()
+			if state.dataReads != 0 || state.controlCalls != 0 {
+				t.Fatalf("%s missing If-Match read task data %d times or dispatched control %d times", tc.action, state.dataReads, state.controlCalls)
+			}
+		})
+	}
+}
+
+func TestTaskControlOpenAPIRequiresIfMatchAndOutcomeSchema(t *testing.T) {
+	specPath := filepath.Join("..", "..", "docs", "openapi.yaml")
+	raw, err := os.ReadFile(specPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read openapi.yaml: %v", err)
 	}
-	write := taskControlRequest(h, http.MethodPost, "/v1/tasks/"+ref.String()+"/resume", "")
-	if write.Code != http.StatusPreconditionRequired {
-		t.Fatalf("resume without If-Match = %d, want 428: %s", write.Code, write.Body.String())
+	spec := string(raw)
+
+	for _, action := range []string{"suspend", "resume", "cancel"} {
+		path := "/v1/tasks/{ref}/" + action
+		t.Run(action, func(t *testing.T) {
+			block := extractOpenAPIPathBlock(t, spec, path)
+			if !strings.Contains(block, "$ref: '#/components/parameters/IfMatchRequired'") {
+				t.Errorf("%s POST must declare #/components/parameters/IfMatchRequired", path)
+			}
+			if strings.Contains(block, "$ref: '#/components/parameters/IfMatch'") {
+				t.Errorf("%s POST must not declare optional #/components/parameters/IfMatch", path)
+			}
+			if !strings.Contains(block, "schema: {$ref: '#/components/schemas/TaskControlOutcome'}") {
+				t.Errorf("%s POST 200 response must reference #/components/schemas/TaskControlOutcome", path)
+			}
+		})
 	}
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if state.dataReads != 0 || state.controlCalls != 0 {
-		t.Fatalf("missing If-Match read task data %d times or dispatched control %d times", state.dataReads, state.controlCalls)
+
+	t.Run("run stays separate", func(t *testing.T) {
+		block := extractOpenAPIPathBlock(t, spec, "/v1/tasks/{ref}/run")
+		if !strings.Contains(block, "$ref: '#/components/parameters/IfMatch'") {
+			t.Errorf("/v1/tasks/{ref}/run POST must keep #/components/parameters/IfMatch")
+		}
+		if strings.Contains(block, "$ref: '#/components/parameters/IfMatchRequired'") {
+			t.Errorf("/v1/tasks/{ref}/run POST must stay separate and not use #/components/parameters/IfMatchRequired")
+		}
+	})
+}
+
+func extractOpenAPIPathBlock(t *testing.T, spec, path string) string {
+	t.Helper()
+	header := "  " + path + ":"
+	lines := strings.Split(spec, "\n")
+	start := -1
+	for i, line := range lines {
+		if line == header {
+			start = i
+			break
+		}
 	}
+	if start == -1 {
+		t.Fatalf("path %s not found in openapi.yaml", path)
+	}
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		line := lines[i]
+		if len(line) > 0 && !strings.HasPrefix(line, "    ") {
+			end = i
+			break
+		}
+	}
+	return strings.Join(lines[start:end], "\n")
 }
 
 func TestTaskControlWriteAcceptsFreshConfigurationAndConfirmedState(t *testing.T) {

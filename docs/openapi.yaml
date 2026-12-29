@@ -2508,7 +2508,7 @@ paths:
       operationId: suspendTask
       summary: Suspend a task
       parameters:
-        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/IfMatchRequired'}
       responses:
         '200':
           description: Suspended
@@ -2517,7 +2517,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskControlOutcome'}
         '400': {$ref: '#/components/responses/Failure'}
         '409': {$ref: '#/components/responses/Failure'}
         '412': {$ref: '#/components/responses/Failure'}
@@ -2581,7 +2581,7 @@ paths:
       operationId: resumeTask
       summary: Resume a task
       parameters:
-        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/IfMatchRequired'}
       responses:
         '200':
           description: Resumed
@@ -2590,7 +2590,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskControlOutcome'}
         '400': {$ref: '#/components/responses/Failure'}
         '409': {$ref: '#/components/responses/Failure'}
         '412': {$ref: '#/components/responses/Failure'}
@@ -2654,7 +2654,7 @@ paths:
       operationId: cancelTask
       summary: Cancel a running task
       parameters:
-        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/IfMatchRequired'}
       responses:
         '200':
           description: Canceled
@@ -2663,7 +2663,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskControlOutcome'}
         '400': {$ref: '#/components/responses/Failure'}
         '409': {$ref: '#/components/responses/Failure'}
         '412': {$ref: '#/components/responses/Failure'}
@@ -24738,6 +24738,15 @@ components:
           required: [operation]
           properties:
             operation: {const: groups.remove_host}
+    TaskControlOutcome:
+      type: object
+      additionalProperties: false
+      required: [operation, outcome, guarantee, race]
+      properties:
+        operation: {type: string, enum: [tasks.suspend, tasks.resume, tasks.cancel]}
+        outcome: {type: string, const: succeeded}
+        guarantee: {type: string, const: accepted}
+        race: {type: string, const: possible}
     MoveDevicesRequest:
       type: object
       additionalProperties: false
