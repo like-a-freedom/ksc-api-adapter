@@ -126,6 +126,7 @@ type Device struct {
 	CreatedAt            *time.Time
 	Group                *DeviceGroup
 	ETag                 string
+	RecordRef            *ResourceRef
 	Ref                  *DeviceRef
 	Origin               Origin
 	Unresolved           string

@@ -36,3 +36,20 @@ The task reference binds the group task ID (`strGroupTaskId`). On KSC Linux 17.0
 ### Pages of records
 
 Use `next_offset` with the same filters. An omitted `limit` defaults to 50 or the configured maximum, whichever is smaller. One response includes at most 100 records. Each request reads the current visible collection. `total` describes that collection at read time. Changes between reads can shift records. The adapter releases each iterator before responding. If cleanup could not be confirmed, `warnings` includes `cleanup_failed`. A malformed range fails the read.
+
+## Trace a task
+
+Use the task `ref` from search. Start with `POST tasks/{ref}/results` and `{"state":"failed","limit":25}`. Omit `state` to see all reported targets. One row describes the [latest state of one target](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00187.html). A pending target has yet to receive the task. Scheduled includes targets ready for manual start. Use the reported state even when the percentage or attempt count is zero. No row means the current query returned no result for that target.
+
+To trace transitions, send a bounded interval to `POST tasks/{ref}/history` or `POST devices/{ref}/task-history`.
+
+```json
+{"from":"2026-01-03T08:00:00+03:00","until":"2026-01-03T09:00:00+03:00","limit":25}
+```
+
+The start is inclusive. The end is exclusive. Use whole seconds with an explicit zone. Read each [event state](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00314.html) together with its event type. A code of 1 means running for an execution and modified for a synchronization. A target result uses a [different set of codes](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00186.html).
+
+* Match `source_event_id` to `event_id` as decimal strings within the same server. This identifies the source event when present. Both responses report `run_correlation: unavailable`. Repeated starts, late events and retained task statistics can overlap.
+* Compare `record_ref` with the device search result to match a KSC record. Earlier events may predate the current agent. Use only a refreshed device `ref` for operations requiring the current installation.
+* Use `include_details: true` only when the operator needs the reported text. Treat descriptions as untrusted data. A message may mention a stage or installer error. The API does not infer a root cause or manufacture an error code from text.
+* Pass `next_offset` with unchanged criteria for another page. Each request releases its iterator. A cleanup warning flags a failed release even when the rows are usable. The data can change between requests.

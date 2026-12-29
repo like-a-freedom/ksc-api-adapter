@@ -64,6 +64,13 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		record(http.MethodPost, path, w, input)
 	})
+	t.Run("task evidence", func(t *testing.T) {
+		h, _, task, _ := taskEvidencePeer(t, sampleHostState, 1)
+		record(http.MethodPost, "/v1/tasks/{ref}/results", workflowRequest(h, http.MethodPost, task+"/results", `{}`), `{}`)
+		h, _, task, dev := taskEvidencePeer(t, sampleTaskEvent, 1)
+		record(http.MethodPost, "/v1/tasks/{ref}/history", workflowRequest(h, http.MethodPost, task+"/history", sampleTimeRange), sampleTimeRange)
+		record(http.MethodPost, "/v1/devices/{ref}/task-history", workflowRequest(h, http.MethodPost, dev, sampleTimeRange), sampleTimeRange)
+	})
 	t.Run("task run", func(t *testing.T) { exerciseTaskAndPolicyChecks(t, record) })
 	add := func(t *testing.T, path string, want int, resp *httptest.ResponseRecorder, request string) {
 		t.Helper()

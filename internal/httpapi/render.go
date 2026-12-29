@@ -53,6 +53,7 @@ type deviceItem struct {
 	Group                *adapter.DeviceGroup      `json:"group,omitempty"`
 	ETag                 string                    `json:"etag,omitempty"`
 	Status               *deviceStatus             `json:"status,omitempty"`
+	RecordRef            *adapter.ResourceRef      `json:"record_ref,omitempty"`
 	Ref                  *string                   `json:"ref,omitempty"`
 	Unresolved           string                    `json:"unresolved,omitempty"`
 	Origin               adapter.Origin            `json:"origin"`
@@ -145,7 +146,7 @@ func renderDevice(item adapter.Device) deviceItem {
 		value := item.Ref.String()
 		ref = &value
 	}
-	device := deviceItem{
+	device := deviceItem{RecordRef: item.RecordRef,
 		Connection: item.Connection, Unassigned: item.Unassigned, ManagedByOtherServer: item.ManagedByOtherServer, AgentVersion: item.AgentVersion, LastAgentConnection: item.LastAgentConnection, OS: item.OS, Architecture: item.Architecture, IPv4: item.IPv4, CreatedAt: item.CreatedAt,
 		Group: item.Group,
 		ETag:  item.ETag,

@@ -12,6 +12,7 @@ import (
 type RefKind string
 
 const (
+	RefKindHostRecord   RefKind = "hrec_1_"
 	RefKindTask         RefKind = "tsk_1_"
 	RefKindPolicy       RefKind = "pol_1_"
 	RefKindProfile      RefKind = "prf_1_"
@@ -36,7 +37,7 @@ const (
 
 func (k RefKind) valid() bool {
 	switch k {
-	case RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+	case RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,
@@ -83,7 +84,7 @@ func (r *ResourceRef) UnmarshalJSON(data []byte) error {
 // without checking HMAC authority.
 func ParseResourceRef(s string) (ResourceRef, error) {
 	for _, kind := range []RefKind{
-		RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+		RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,
@@ -101,10 +102,16 @@ func ParseResourceRef(s string) (ResourceRef, error) {
 
 // EncodeResourceRef signs a single canonical selector string under kind.
 func (c *Client) EncodeResourceRef(kind RefKind, id string) (ResourceRef, error) {
-	if c == nil || !kind.valid() || strings.TrimSpace(id) == "" {
+	if c == nil {
 		return ResourceRef{}, invalidReference()
 	}
-	value, err := encodeRef(c.key, string(kind), c.generation, []string{id})
+	return encodeResourceRef(c.key, c.generation, kind, id)
+}
+func encodeResourceRef(key ReferenceKey, generation string, kind RefKind, id string) (ResourceRef, error) {
+	if !kind.valid() || strings.TrimSpace(id) == "" {
+		return ResourceRef{}, invalidReference()
+	}
+	value, err := encodeRef(key, string(kind), generation, []string{id})
 	if err != nil {
 		return ResourceRef{}, err
 	}

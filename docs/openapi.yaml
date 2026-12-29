@@ -22482,6 +22482,108 @@ paths:
         '413': {$ref: '#/components/responses/Failure'}
         '415': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/{ref}/results:
+    parameters:
+      - {name: ref, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 1024}}
+    post:
+      operationId: listTaskResults
+      summary: Read the latest status of each target of an existing task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskResultQuery'}
+      description: Each request opens its own iterator. A task may have multiple runs. Event IDs identify individual records.
+      responses:
+        '200':
+          description: Read the latest status of each target of an existing task
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TargetResultPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/{ref}/history:
+    parameters:
+      - {name: ref, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 1024}}
+    post:
+      operationId: listTaskEvents
+      summary: Read events of an existing task in a half-open interval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskHistoryQuery'}
+      description: Each request opens its own iterator. A task may have multiple runs. Event IDs identify individual records.
+      responses:
+        '200':
+          description: Read events of an existing task in a half-open interval
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskEventPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/devices/{ref}/task-history:
+    parameters:
+      - {name: ref, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 1024}}
+    post:
+      operationId: listDeviceTaskEvents
+      summary: Read execution and synchronization events for a verified device record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskHistoryQuery'}
+      description: KSC can retain events that predate the current agent installation.
+      responses:
+        '200':
+          description: Read execution and synchronization events for a verified device record
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskEventPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     OperatorToken:
@@ -22555,6 +22657,104 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    TaskEventPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total, scope, run_correlation]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/TaskEvent'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+        scope: {const: events}
+        run_correlation: {const: unavailable}
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    TargetResultPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total, scope, run_correlation]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/TargetResult'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+        scope: {const: latest_by_target}
+        run_correlation: {const: unavailable}
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    HostRecordRef:
+      type: string
+      pattern: '^hrec_1_'
+      description: Key for matching observations of a KSC record. Cannot replace a device reference.
+    EventNumber: {type: string, pattern: '^-?[0-9]+$', description: Decimal event ID. Preserve string precision.}
+    EventBoundary:
+      type: string
+      format: date-time
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'
+    TaskResultQuery:
+      type: object
+      additionalProperties: false
+      properties:
+        state: {type: string, enum: ['', pending, running, succeeded, warning, failed, scheduled, paused]}
+        limit: {$ref: '#/components/schemas/QueryLimit'}
+        offset: {$ref: '#/components/schemas/QueryOffset'}
+        include_details: {type: boolean, default: false}
+    TaskHistoryQuery:
+      type: object
+      additionalProperties: false
+      required: [from, until]
+      properties:
+        from: {$ref: '#/components/schemas/EventBoundary', description: Inclusive start.}
+        until: {$ref: '#/components/schemas/EventBoundary', description: Exclusive end after the start.}
+        limit: {$ref: '#/components/schemas/QueryLimit'}
+        offset: {$ref: '#/components/schemas/QueryOffset'}
+        include_details: {type: boolean, default: false}
+    TargetResult:
+      type: object
+      additionalProperties: false
+      required: [state, state_code]
+      properties:
+        record_ref: {$ref: '#/components/schemas/HostRecordRef'}
+        device_name: {type: string}
+        domain: {type: string}
+        state: {type: string, enum: [pending, running, succeeded, warning, failed, scheduled, paused, unknown]}
+        state_code: {type: integer}
+        details: {type: string}
+        attempts: {type: integer, minimum: 0}
+        completed_percent: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        source_event_id: {$ref: '#/components/schemas/EventNumber'}
+    TaskEvent:
+      type: object
+      additionalProperties: false
+      required: [state, occurred_at, event_type]
+      properties:
+        event_id: {$ref: '#/components/schemas/EventNumber'}
+        event_type: {type: string}
+        occurred_at: {type: string, format: date-time}
+        state: {type: string, enum: [modified, running, paused, failed, succeeded, scheduled, unknown]}
+        state_code: {type: integer}
+        previous_code: {type: integer}
+        record_ref: {$ref: '#/components/schemas/HostRecordRef'}
+        device_name: {type: string}
+        task_name: {type: string}
+        details: {type: string}
     TaskItemPage:
       type: object
       additionalProperties: false
@@ -22862,6 +23062,7 @@ components:
       properties:
         etag: {type: string, description: Strong validator for the current writable fields.}
         ref: {$ref: '#/components/schemas/DeviceRef'}
+        record_ref: {$ref: '#/components/schemas/HostRecordRef'}
         unresolved: {type: string, const: identity_unresolved}
         group:
           type: object

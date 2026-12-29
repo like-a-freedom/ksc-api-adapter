@@ -12,8 +12,8 @@
   "effective_excluded_methods": 129,
   "effective_internal_methods": 69,
   "summary_by_mapping_status": {
-    "descriptor": 691,
-    "internal_helper": 79,
+    "descriptor": 698,
+    "internal_helper": 72,
     "excluded": 129,
     "gap": 0
   },
@@ -1480,7 +1480,8 @@
       "mapping_status": "descriptor",
       "descriptor_ids": [
         "devices.get",
-        "devices.tags.get"
+        "devices.tags.get",
+        "devices.task_events.list"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -2594,6 +2595,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "tasks.events.list",
         "tasks.history.get"
       ],
       "domain": "tasks"
@@ -2723,9 +2725,12 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "tasks"
+      "domain": "tasks",
+      "descriptor_ids": [
+        "tasks.results.list"
+      ]
     },
     {
       "class": "Tasks",
@@ -2759,9 +2764,12 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "tasks"
+      "domain": "tasks",
+      "descriptor_ids": [
+        "tasks.results.list"
+      ]
     },
     {
       "class": "Tasks",
@@ -2771,9 +2779,12 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "tasks"
+      "domain": "tasks",
+      "descriptor_ids": [
+        "tasks.results.list"
+      ]
     },
     {
       "class": "Tasks",
@@ -2783,9 +2794,12 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "tasks"
+      "domain": "tasks",
+      "descriptor_ids": [
+        "tasks.results.list"
+      ]
     },
     {
       "class": "Tasks",
@@ -3737,9 +3751,13 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00547.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "events-incidents-reports"
+      "domain": "events-incidents-reports",
+      "descriptor_ids": [
+        "devices.task_events.list",
+        "tasks.events.list"
+      ]
     },
     {
       "class": "EventProcessing",
@@ -3749,9 +3767,13 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00547.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "events-incidents-reports"
+      "domain": "events-incidents-reports",
+      "descriptor_ids": [
+        "devices.task_events.list",
+        "tasks.events.list"
+      ]
     },
     {
       "class": "EventProcessing",
@@ -3785,9 +3807,13 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00547.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "events-incidents-reports"
+      "domain": "events-incidents-reports",
+      "descriptor_ids": [
+        "devices.task_events.list",
+        "tasks.events.list"
+      ]
     },
     {
       "class": "EventProcessingFactory",
@@ -3815,6 +3841,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "devices.task_events.list",
         "events.processing.create2"
       ],
       "domain": "events-incidents-reports"

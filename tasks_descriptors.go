@@ -3,16 +3,19 @@ package kscapiadapter
 // Tasks, Policies, and Events/Incidents/Reports Operation IDs.
 const (
 	// Tasks
-	OpSearchTasks  Operation = "tasks.search"
-	OpGetTask      Operation = "tasks.get"
-	OpGetTaskStats Operation = "tasks.stats.get"
-	OpRunTask      Operation = "tasks.run"
-	OpSuspendTask  Operation = "tasks.suspend"
-	OpResumeTask   Operation = "tasks.resume"
-	OpCancelTask   Operation = "tasks.cancel"
-	OpDeleteTask   Operation = "tasks.delete"
-	OpGetTaskGroup Operation = "tasks.group.get"
-	OpExportTask   Operation = "tasks.export"
+	OpTaskResults      Operation = "tasks.results.list"
+	OpTaskEvents       Operation = "tasks.events.list"
+	OpDeviceTaskEvents Operation = "devices.task_events.list"
+	OpSearchTasks      Operation = "tasks.search"
+	OpGetTask          Operation = "tasks.get"
+	OpGetTaskStats     Operation = "tasks.stats.get"
+	OpRunTask          Operation = "tasks.run"
+	OpSuspendTask      Operation = "tasks.suspend"
+	OpResumeTask       Operation = "tasks.resume"
+	OpCancelTask       Operation = "tasks.cancel"
+	OpDeleteTask       Operation = "tasks.delete"
+	OpGetTaskGroup     Operation = "tasks.group.get"
+	OpExportTask       Operation = "tasks.export"
 
 	// Policies
 	OpListGroupPolicies          Operation = "policies.group.list"
@@ -46,6 +49,9 @@ const (
 func TasksEventsPolicyDescriptors() []OperationDescriptor {
 	raw := []OperationDescriptor{
 		// Tasks
+		readDesc(OpTaskResults, "listTaskResults", "Tasks.ResetHostIteratorForTaskStatus", "Tasks.GetHostStatusRecordsCount", "Tasks.GetHostStatusRecordRange", "Tasks.ReleaseHostStatusIterator"),
+		readDesc(OpTaskEvents, "listTaskEvents", "Tasks.GetTaskHistory", "EventProcessing.GetRecordCount", "EventProcessing.GetRecordRange", "EventProcessing.ReleaseIterator"),
+		readDesc(OpDeviceTaskEvents, "listDeviceTaskEvents", "EventProcessingFactory.CreateEventProcessing2", "HostGroup.GetHostInfo", "EventProcessing.GetRecordCount", "EventProcessing.GetRecordRange", "EventProcessing.ReleaseIterator"),
 		readDesc(OpSearchTasks, "searchTasks", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
 		readDesc(OpGetTask, "getTask", "Tasks.GetTask"),
 		readDesc(OpGetTaskStats, "getTaskStats", "Tasks.GetTaskStatistics"),

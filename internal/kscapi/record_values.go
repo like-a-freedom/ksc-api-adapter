@@ -2,6 +2,7 @@ package kscapi
 
 import (
 	"encoding/json/jsontext"
+	"time"
 )
 
 // Read only selected fields. A malformed value invalidates the record, while
@@ -35,6 +36,14 @@ func (r *rowReader) boolean(key string) *bool {
 		return nil
 	}
 	v, e := optionalBool(r.values[key])
+	r.err = e
+	return v
+}
+func (r *rowReader) instant(key string) *time.Time {
+	if r.err != nil {
+		return nil
+	}
+	v, _, e := optionalDateTime(r.values[key])
 	r.err = e
 	return v
 }

@@ -62,3 +62,7 @@ Before promising durable child identity, require a non-reused UID or an independ
 The [native round trip](standalone-validation.md#identity-round-trip) tested KSC keys across sessions. The earlier AES-GCM experiment only established feasibility of the discarded option. A temporary Go probe with synthetic data tested deterministic issuance across processes and tag changes for different selectors, kinds, keys and scopes. The [reference tests](../references_test.go) cover the root and device formats. The [two-reader image test](standalone-validation.md#two-readers-on-the-candidate-images) covers root authorization with an unchanged key and generation.
 
 Before publication, repeat its identity checks across adapter restarts. Test a moved record with lost access, reinstall, deletion and recreation, recycled keys, missing identity fields and target replacement. Confirm that neither a stale reference nor a changed permission can disclose another record.
+
+## Correlate a host record
+
+The optional `record_ref` uses the `hrec_1_` prefix and the server's host key. It supports comparisons between [task evidence and device searches](administration.md#trace-a-task) in one configured scope. It can survive a change of agent. Its presence does not resolve a missing device identity. A device endpoint rejects it in place of a `dev_1_` reference.

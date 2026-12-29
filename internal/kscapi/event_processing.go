@@ -174,6 +174,7 @@ func DecodeEventRangeResponse(body []byte) ([]EventRecord, error) {
 // 17.0.0.3992 to return rows in EventProcessing.GetRecordRange. Passing any
 // unknown field name causes KSC to return an empty array with HTTP 200.
 var eventAllowedFields = map[string]struct{}{
+	"task_new_state": {}, "task_old_state": {}, "KLVSRV_ID": {},
 	"event_db_id":             {},
 	"event_id":                {},
 	"event_type":              {},

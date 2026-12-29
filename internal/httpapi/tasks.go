@@ -285,6 +285,9 @@ func (h *Handler) serveTaskImportCommit(w *responseWriter, r *http.Request, requ
 func tasksRoutes() []route {
 	return []route{
 		// Tasks
+		{method: http.MethodPost, path: "/v1/tasks/{ref}/results", operationID: "listTaskResults", serve: (*Handler).serveTaskResults},
+		{method: http.MethodPost, path: "/v1/tasks/{ref}/history", operationID: "listTaskEvents", serve: (*Handler).serveTaskEvents},
+		{method: http.MethodPost, path: "/v1/devices/{ref}/task-history", operationID: "listDeviceTaskEvents", serve: (*Handler).serveDeviceTaskEvents},
 		{method: http.MethodPost, path: "/v1/tasks/search", operationID: "searchTasks", serve: (*Handler).serveTaskSearch},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}", operationID: "getTask", serve: (*Handler).serveTaskGet},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/stats", operationID: "getTaskStats", serve: (*Handler).serveTaskStats},

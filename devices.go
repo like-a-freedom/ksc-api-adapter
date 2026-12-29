@@ -177,6 +177,9 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 
 func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fields []DeviceField) Device {
 	device := Device{Origin: OriginStandalone}
+	if record, err := encodeResourceRef(key, generation, RefKindHostRecord, row.HostName); err == nil {
+		device.RecordRef = &record
+	}
 	for _, field := range fields {
 		var missing, null bool
 		switch field {

@@ -532,3 +532,26 @@ func TestDeviceGetPolicyBeforeTag(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordRefDoesNotAuthorizeAgentlessDevice(t *testing.T) {
+	row := searchRow("host-key", "", 55, 0)
+	c, _, group := newSearchFixture(t, searchFixture{count: 1, rows: []searchFixtureRow{row}}, allowAllIntents, adapter.Limits{})
+	defer closeAdapterClient(t, c)
+	q := adapter.DeviceQuery{Group: group, Fields: []adapter.DeviceField{adapter.DisplayName}, Limit: 1}
+	page, err := c.Devices().Search(t.Context(), q)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("search: %v", err)
+	}
+	result := page.Items[0]
+	if result.RecordRef == nil {
+		t.Fatal("agentless record has no correlation key")
+	}
+	ref := result.RecordRef.String()
+	id, ok := c.VerifyResourceRef(ref, adapter.RefKindHostRecord)
+	if !ok || id != "host-key" || page.Items[0].Ref != nil {
+		t.Error("wrong record identity")
+	}
+	if _, ok = c.VerifyDeviceRef(ref); ok {
+		t.Error("record reference accepted as a device")
+	}
+}
