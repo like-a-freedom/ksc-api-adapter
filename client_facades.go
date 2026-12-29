@@ -220,40 +220,14 @@ func (inv *Inventory) DeviceProducts(ctx context.Context, ref DeviceRef) ([]ksca
 	if inv == nil || inv.client == nil {
 		return nil, configError("inventory operations require a configured client", nil)
 	}
-	hostName, _, err := decodeDeviceRef(inv.client.key, inv.client.generation, ref)
-	if err != nil {
-		return nil, err
-	}
-	var out []kscapi.InvProduct
-	err = inv.client.runExtOp(ctx, OpListDeviceInvProducts, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
-		var rerr error
-		out, rerr = inv.client.native.GetHostInvProducts(ctx, b, hostName)
-		return rerr
-	})
-	if err != nil {
-		return nil, upstreamError("could not list device inventory products", err)
-	}
-	return out, nil
+	return readDeviceData(ctx, inv.client, OpListDeviceInvProducts, ref, inv.client.native.GetHostInvProducts)
 }
 
 func (inv *Inventory) DevicePatches(ctx context.Context, ref DeviceRef) ([]kscapi.InvPatch, error) {
 	if inv == nil || inv.client == nil {
 		return nil, configError("inventory operations require a configured client", nil)
 	}
-	hostName, _, err := decodeDeviceRef(inv.client.key, inv.client.generation, ref)
-	if err != nil {
-		return nil, err
-	}
-	var out []kscapi.InvPatch
-	err = inv.client.runExtOp(ctx, OpListDeviceInvPatches, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
-		var rerr error
-		out, rerr = inv.client.native.GetHostInvPatches(ctx, b, hostName)
-		return rerr
-	})
-	if err != nil {
-		return nil, upstreamError("could not list device inventory patches", err)
-	}
-	return out, nil
+	return readDeviceData(ctx, inv.client, OpListDeviceInvPatches, ref, inv.client.native.GetHostInvPatches)
 }
 
 func (inv *Inventory) AddHWInvObject(ctx context.Context, params map[string]any) (int, error) {

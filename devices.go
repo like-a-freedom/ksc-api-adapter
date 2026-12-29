@@ -80,12 +80,19 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
+			SoftwareRef: copyFilterRef(q.SoftwareRef), And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
 	if err := authorize(nil); err != nil {
 		return page, err
+	}
+	if q.SoftwareRef != nil {
+		software, ok := c.VerifyResourceRef(q.SoftwareRef.String(), RefKindSoftware)
+		if !ok {
+			return page, invalidReference()
+		}
+		criteria.SoftwareID = software
 	}
 	traceID := trace.ID
 	budget := c.budget()
@@ -298,3 +305,10 @@ func stringOrEmpty(value *string) string {
 }
 
 func boolValue(value bool) *bool { return &value }
+
+func copyFilterRef(ref *ResourceRef) *ResourceRef {
+	if ref == nil {
+		return nil
+	}
+	return new(*ref)
+}

@@ -397,3 +397,25 @@ func (h *Handler) serveDeleteUninstalledApps(w *responseWriter, r *http.Request,
 		return map[string]any{"ok": true}, http.StatusOK, nil
 	})
 }
+
+func (h *Handler) serveSoftwareCatalog(w *responseWriter, r *http.Request, requestID string) {
+	var input adapter.SoftwareQuery
+	if !h.decodeQuery(w, r, requestID, &input) {
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Inventory().Catalog(ctx, input) })
+}
+
+func (h *Handler) serveDeviceSoftware(w *responseWriter, r *http.Request, requestID string) {
+	raw, _ := pathRef("/v1/devices/{ref}/software", r.URL.Path)
+	ref, ok := h.client.VerifyDeviceRef(raw)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	var input adapter.SoftwareQuery
+	if !h.decodeQuery(w, r, requestID, &input) {
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Inventory().Software(ctx, ref, input) })
+}

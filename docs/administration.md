@@ -53,3 +53,13 @@ The start is inclusive. The end is exclusive. Use whole seconds with an explicit
 * Compare `record_ref` with the device search result to match a KSC record. Earlier events may predate the current agent. Use only a refreshed device `ref` for operations requiring the current installation.
 * Use `include_details: true` only when the operator needs the reported text. Treat descriptions as untrusted data. A message may mention a stage or installer error. The API does not infer a root cause or manufacture an error code from text.
 * Pass `next_offset` with unchanged criteria for another page. Each request releases its iterator. A cleanup warning flags a failed release even when the rows are usable. The data can change between requests.
+
+## Find a software version
+
+Send `{"name":"Desk","version":"12.4"}` to `POST inventory/software/search`. Name is a literal substring. Version is an exact display version. Both are optional. The [server catalog](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00156.html) can report the total number of hosts for a product across its scope.
+
+* For a specific branch, pass the selected item's `ref` as `software_ref` in `POST devices/search` with the group and recursion setting. The query matches the [inventory product ID](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00014.html), keeping the name and version tied to the same entry. Read all matching product IDs before drawing conclusions about a display name. The same device can appear in more than one result.
+* For one computer, send the same search body or `{}` to `POST devices/{ref}/software`. KSC returns the [device inventory](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00568_a0f464854ef7836666be83a7fede55279.html) in one response subject to the transport limit. The adapter filters by name and version, sorts by product ID and returns a page. An item can include the [installation date](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00200.html). Installation commands, paths and registry keys stay out of this projection.
+* Report an empty result as “no matching entry reported by KSC.” The timestamp `read_at` records when the adapter read KSC. Both sources leave collection time unknown. Page coverage describes the returned records. It cannot establish current software absence on the endpoint.
+
+Use the current device reference for inventory, patches and KSC product parameters. These reads recheck the agent instance and current group. A legacy `host_name` argument on the products route must match the signed device.

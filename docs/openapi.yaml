@@ -22584,6 +22584,72 @@ paths:
         '413': {$ref: '#/components/responses/Failure'}
         '415': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
+  /v1/inventory/software/search:
+    post:
+      operationId: searchSoftware
+      summary: Search the server software catalog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SoftwareQuery'}
+      description: The catalog count belongs to the inventory product. For a group use software_ref in searchDevices.
+      responses:
+        '200':
+          description: Search the server software catalog
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SoftwareItemPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/devices/{ref}/software:
+    parameters:
+      - {name: ref, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 1024}}
+    post:
+      operationId: readDeviceSoftware
+      summary: Read a verified device inventory without installation commands
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SoftwareQuery'}
+      description: KSC returns one device list. The adapter filters and pages it locally. An empty page cannot prove that software is absent.
+      responses:
+        '200':
+          description: Read a verified device inventory without installation commands
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SoftwareItemPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     OperatorToken:
@@ -22657,6 +22723,50 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    SoftwareItemPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total, scope, read_at, freshness]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/SoftwareItem'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+        scope: {enum: [catalog, device]}
+        read_at: {type: string, format: date-time, description: Adapter read time.}
+        freshness: {const: unknown}
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    SoftwareRef:
+      type: string
+      pattern: '^sw_1_'
+      description: KSC inventory product reference. Not an installation package.
+    SoftwareQuery:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/LiteralSearchText', description: Literal part of a display name.}
+        version: {$ref: '#/components/schemas/LiteralSearchText', description: Exact display version.}
+        limit: {$ref: '#/components/schemas/QueryLimit'}
+        offset: {$ref: '#/components/schemas/QueryOffset'}
+    SoftwareItem:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref: {$ref: '#/components/schemas/SoftwareRef'}
+        name: {type: string}
+        version: {type: string}
+        publisher: {type: string}
+        installed_on: {type: string, format: date, description: Per-device installation date as recorded in KSC.}
+        host_count: {type: integer, minimum: 0, description: Count reported by the server catalog.}
     TaskEventPage:
       type: object
       additionalProperties: false
@@ -22933,6 +23043,7 @@ components:
         group: {$ref: '#/components/schemas/GroupAnyRef'}
         recursive: {type: boolean, default: false}
         offset: {type: integer, minimum: 0, maximum: 99999, default: 0}
+        software_ref: {$ref: '#/components/schemas/SoftwareRef'}
         count_only: {type: boolean, default: false}
         limit:
           type: integer

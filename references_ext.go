@@ -12,6 +12,7 @@ import (
 type RefKind string
 
 const (
+	RefKindSoftware     RefKind = "sw_1_"
 	RefKindHostRecord   RefKind = "hrec_1_"
 	RefKindTask         RefKind = "tsk_1_"
 	RefKindPolicy       RefKind = "pol_1_"
@@ -37,7 +38,7 @@ const (
 
 func (k RefKind) valid() bool {
 	switch k {
-	case RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+	case RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,
@@ -84,7 +85,7 @@ func (r *ResourceRef) UnmarshalJSON(data []byte) error {
 // without checking HMAC authority.
 func ParseResourceRef(s string) (ResourceRef, error) {
 	for _, kind := range []RefKind{
-		RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+		RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,

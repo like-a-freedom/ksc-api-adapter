@@ -301,11 +301,13 @@ func (h *Handler) serveGetHostProductsParams(w *responseWriter, r *http.Request,
 	if !h.decodeReadInput(w, r, requestID, &body) {
 		return
 	}
-	if body.HostName == "" {
-		body.HostName = hostID
+	ref, ok := h.client.VerifyDeviceRef(raw)
+	if !ok || body.HostName != "" && body.HostName != hostID {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+		return
 	}
 	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Groups().GetHostProductsParams(ctx, body.HostName)
+		return h.client.Devices().Products(ctx, ref)
 	})
 }
 

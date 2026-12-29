@@ -85,6 +85,7 @@ func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 
 // HostCriteria has no slot for arbitrary native expressions or attribute names.
 type HostCriteria struct {
+	SoftwareID   string
 	Name         string
 	FQDN         string
 	AgentVersion string
@@ -100,6 +101,12 @@ func (q HostCriteria) constrain(scope string) (string, error) {
 		if pair.value != "" {
 			parts = append(parts, fmt.Sprintf(`(%s = "%s")`, pair.field, strings.ReplaceAll(pair.value, `"`, `""`)))
 		}
+	}
+	if q.SoftwareID != "" {
+		if strings.ContainsAny(q.SoftwareID, "*?[]\x00") {
+			return "", ErrInvalidTransportCfg
+		}
+		parts = append(parts, `(KLHST_INVENTORY_PRODUCT_STRID = "`+literal(q.SoftwareID)+`")`)
 	}
 	if q.Address.IsValid() {
 		n, e := EncodeIPv4LittleEndian(q.Address)

@@ -64,6 +64,12 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		record(http.MethodPost, path, w, input)
 	})
+	t.Run("observed applications", func(t *testing.T) {
+		h, _, _, dev := operationalPeer(t, sampleInstalled, nil)
+		const input = `{"name":"Desk","version":"12.4"}`
+		record(http.MethodPost, catalogPath, workflowRequest(h, http.MethodPost, catalogPath, input), input)
+		record(http.MethodPost, "/v1/devices/{ref}/software", workflowRequest(h, http.MethodPost, dev+"/software", input), input)
+	})
 	t.Run("task evidence", func(t *testing.T) {
 		h, _, task, _ := taskEvidencePeer(t, sampleHostState, 1)
 		record(http.MethodPost, "/v1/tasks/{ref}/results", workflowRequest(h, http.MethodPost, task+"/results", `{}`), `{}`)

@@ -270,6 +270,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "inventory.software.search",
         "tasks.search"
       ]
     },
@@ -285,6 +286,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "inventory.software.search",
         "tasks.search"
       ]
     },
@@ -300,6 +302,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "inventory.software.search",
         "tasks.search"
       ]
     },
@@ -315,6 +318,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "inventory.software.search",
         "tasks.search"
       ]
     },
@@ -1480,8 +1484,12 @@
       "mapping_status": "descriptor",
       "descriptor_ids": [
         "devices.get",
+        "devices.inventory.patches.list",
+        "devices.inventory.products.list",
+        "devices.software.read",
         "devices.tags.get",
-        "devices.task_events.list"
+        "devices.task_events.list",
+        "groups.get_host_products"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -2228,7 +2236,8 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "devices.inventory.products.list"
+        "devices.inventory.products.list",
+        "devices.software.read"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
