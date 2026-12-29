@@ -114,6 +114,21 @@ type TaskStatistics struct {
 	CompletedPercent int64
 	VirtualProgress  *bool
 	ErrorReasons     map[string]int64
+	// AvailableCounters lists numeric counters KSC returned with non-null values.
+	// Entries use the canonical Go field names accepted by HasCounter.
+	AvailableCounters []string `json:"available_counters"`
+}
+
+// HasCounter reports whether KSC returned a non-null value for the named
+// numeric counter. Names are canonical Go field names such as Running, Failed,
+// NeedReboot, and CompletedPercent. A true result includes an explicit zero.
+func (s TaskStatistics) HasCounter(name string) bool {
+	for _, available := range s.AvailableCounters {
+		if available == name {
+			return true
+		}
+	}
+	return false
 }
 
 // TaskStartEvent holds attributes returned by Tasks.GetTaskStartEvent or HostTasks.GetTaskStartEvent.
@@ -568,26 +583,35 @@ func DecodeTaskStatisticsEnvelope(env Envelope) (TaskStatistics, error) {
 	}
 	var out TaskStatistics
 	intFields := []struct {
-		key string
-		dst *int64
+		key  string
+		name string
+		dst  *int64
 	}{
-		{"1", &out.NotDistributed},
-		{"2", &out.Running},
-		{"4", &out.Succeeded},
-		{"8", &out.Warning},
-		{"16", &out.Failed},
-		{"32", &out.Scheduled},
-		{"64", &out.Paused},
-		{AttrTaskNeedRebootCnt, &out.NeedReboot},
-		{AttrTaskCompletedPct, &out.CompletedPercent},
+		{"1", "NotDistributed", &out.NotDistributed},
+		{"2", "Running", &out.Running},
+		{"4", "Succeeded", &out.Succeeded},
+		{"8", "Warning", &out.Warning},
+		{"16", "Failed", &out.Failed},
+		{"32", "Scheduled", &out.Scheduled},
+		{"64", "Paused", &out.Paused},
+		{AttrTaskNeedRebootCnt, "NeedReboot", &out.NeedReboot},
+		{AttrTaskCompletedPct, "CompletedPercent", &out.CompletedPercent},
 	}
+	out.AvailableCounters = make([]string, 0, len(intFields))
 	for _, f := range intFields {
 		if raw, ok := m[f.key]; ok {
 			v, present, isNull, err := DecodePxgInt64(raw)
 			if err != nil || (!present && !isNull) {
 				return TaskStatistics{}, ErrMalformedResponse
 			}
+			if !present {
+				continue
+			}
+			if v < 0 || (f.key == AttrTaskCompletedPct && v > 100) {
+				return TaskStatistics{}, ErrMalformedResponse
+			}
 			*f.dst = v
+			out.AvailableCounters = append(out.AvailableCounters, f.name)
 		}
 	}
 	if raw, ok := m[AttrTaskVirtualProg]; ok && raw.Kind() != 'n' {
@@ -598,14 +622,14 @@ func DecodeTaskStatisticsEnvelope(env Envelope) (TaskStatistics, error) {
 		out.VirtualProgress = &b
 	}
 	if raw, ok := m[AttrTaskErrReasonsCnt]; ok && raw.Kind() != 'n' {
-		em, err := taskDecodeObject(raw)
+		em, err := taskUnwrapParamsOrObject(raw)
 		if err != nil {
 			return TaskStatistics{}, ErrMalformedResponse
 		}
 		out.ErrorReasons = make(map[string]int64, len(em))
 		for k, v := range em {
 			n, present, _, err := DecodePxgInt64(v)
-			if err != nil || !present {
+			if err != nil || !present || n < 0 {
 				return TaskStatistics{}, ErrMalformedResponse
 			}
 			out.ErrorReasons[k] = n
