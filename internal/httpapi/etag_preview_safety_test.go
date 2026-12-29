@@ -29,6 +29,12 @@ func exerciseTaskAndPolicyChecks(t *testing.T, record recordResponse) {
 			_, _ = w.Write([]byte(`{}`))
 		case "/api/v1.0/Tasks.GetTask":
 			_, _ = w.Write([]byte(`{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-1","DisplayName":"Scan","PRTS_TASK_TYPE_ID":"scan"}}}`))
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
+		case "/api/v1.0/Tasks.GetTaskStatistics":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":1,"8":0,"16":0,"32":0,"64":0,"GNRL_COMPLETED_PERCENT":100,"KLTSK_NEED_RBT_CNT":0}}`)
+		case "/api/v1.0/Tasks.GetTaskStatistics2":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"GNRL_COMPLETED_PERCENT":0,"KLTSK_NEED_RBT_CNT":0,"KLTSK_VIRT_PRGS":true,"KLTSK_ERR_REASONS_CNT":{"5":2}}}`)
 		case "/api/v1.0/GroupTaskControlApi.GetTaskByRevision":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-1","DisplayName":"Archived"}}}`)
 		case "/api/v1.0/GroupTaskControlApi.RestoreTaskFromRevision":
@@ -132,6 +138,9 @@ func exerciseTaskAndPolicyChecks(t *testing.T, record recordResponse) {
 	if getTask.Code != http.StatusOK {
 		t.Fatalf("GET task = %d: %s", getTask.Code, getTask.Body.String())
 	}
+	if record != nil {
+		record(http.MethodGet, "/v1/tasks/{ref}", getTask, "")
+	}
 	taskETag := getTask.Header().Get("ETag")
 	if !strings.HasPrefix(taskETag, `"fp1:`) {
 		t.Fatalf("expected strong fp1 ETag header on task, got %q", taskETag)
@@ -142,6 +151,16 @@ func exerciseTaskAndPolicyChecks(t *testing.T, record recordResponse) {
 	}
 	if taskObj["etag"] != taskETag {
 		t.Fatalf("task body etag %v != header %q", taskObj["etag"], taskETag)
+	}
+	for _, path := range []string{"/v1/tasks/" + taskRef + "/stats", "/v1/tasks/" + taskRef + "/stats2", "/v1/tasks/" + taskRef + "/group"} {
+		response := do(http.MethodGet, path, "", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, response.Code, response.Body.String())
+		}
+		if record != nil {
+			contractPath := strings.Replace(path, taskRef, "{ref}", 1)
+			record(http.MethodGet, contractPath, response, "")
+		}
 	}
 
 	// 2. Real task preview returns current, proposed, etag, would_be_allowed.
@@ -203,6 +222,12 @@ func exerciseTaskAndPolicyChecks(t *testing.T, record recordResponse) {
 
 	// 6. Destructive policy delete: 428 without If-Match, 404 on forged MAC even with stale If-Match, 200 with valid ETag.
 	getPol := do(http.MethodGet, "/v1/policies/"+polRef, "", nil)
+	if getPol.Code != http.StatusOK {
+		t.Fatalf("GET policy = %d: %s", getPol.Code, getPol.Body.String())
+	}
+	if record != nil {
+		record(http.MethodGet, "/v1/policies/{ref}", getPol, "")
+	}
 	polETag := getPol.Header().Get("ETag")
 	if w := do(http.MethodDelete, "/v1/policies/"+polRef, "", nil); w.Code != http.StatusPreconditionRequired {
 		t.Fatalf("delete policy without If-Match = %d, want 428", w.Code)
