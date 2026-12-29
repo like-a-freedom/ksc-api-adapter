@@ -123,7 +123,7 @@ func validateServiceScope(_ context.Context, intent adapter.Intent) error {
 			return errors.New("filter is outside the configured read policy")
 		}
 		for _, field := range intent.Fields {
-			if field != adapter.DisplayName && field != adapter.FQDN && field != adapter.LastSeen && field != adapter.Status {
+			if field != adapter.DisplayName && field != adapter.FQDN && field != adapter.LastSeen && field != adapter.Status && field != adapter.DeviceGroupField {
 				return errors.New("device search projection is outside the configured read policy")
 			}
 		}

@@ -82,7 +82,8 @@ type RootPage struct {
 type DeviceField string
 
 const (
-	DisplayName DeviceField = "display_name"
+	DisplayName      DeviceField = "display_name"
+	DeviceGroupField DeviceField = "group"
 
 	FQDN DeviceField = "fqdn"
 
@@ -90,8 +91,15 @@ const (
 	LastSeen DeviceField = "last_seen"
 )
 
+// DeviceGroup locates a device within a search branch. Path excludes the requested group.
+type DeviceGroup struct {
+	Ref  GroupRef `json:"ref"`
+	Path []string `json:"path,omitempty"`
+}
+
 // Device is a snapshot of a KSC record.
 type Device struct {
+	Group       *DeviceGroup
 	ETag        string
 	Ref         *DeviceRef
 	Origin      Origin
@@ -105,11 +113,14 @@ type Device struct {
 
 // DevicePage is the response of searchDevices.
 type DevicePage struct {
-	Items    []Device
-	Coverage Coverage
-	HasMore  *bool
-	Error    *Error
-	Warnings []Warning
+	MinimumTotal *int
+	NextOffset   *int
+	Total        *int
+	Items        []Device
+	Coverage     Coverage
+	HasMore      *bool
+	Error        *Error
+	Warnings     []Warning
 }
 
 // DeviceFilter selects a literal display name using KSC equality.
@@ -132,11 +143,14 @@ type DeviceSort struct {
 
 // DeviceQuery is a searchDevices request.
 type DeviceQuery struct {
-	Sort   []DeviceSort
-	Filter *DeviceFilter
-	Group  GroupRef
-	Fields []DeviceField
-	Limit  int
+	Recursive bool
+	CountOnly bool
+	Offset    int
+	Sort      []DeviceSort
+	Filter    *DeviceFilter
+	Group     GroupRef
+	Fields    []DeviceField
+	Limit     int
 }
 
 // Limits bounds a client's resource use.
@@ -200,6 +214,9 @@ const (
 // Intent is a normalized, authorized request passing from the boundary to the
 // KSC anti-corruption layer.
 type Intent struct {
+	Recursive        bool
+	CountOnly        bool
+	Offset           int
 	RequestedDevice  *DeviceRef
 	Sort             []DeviceSort
 	Filter           *DeviceFilter

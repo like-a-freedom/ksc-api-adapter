@@ -11,11 +11,14 @@ import (
 )
 
 type searchRequest struct {
-	Sort   []adapter.DeviceSort  `json:"sort"`
-	Filter *adapter.DeviceFilter `json:"filter"`
-	Group  string                `json:"group"`
-	Fields []adapter.DeviceField `json:"fields"`
-	Limit  *int                  `json:"limit"`
+	Recursive bool                  `json:"recursive"`
+	CountOnly bool                  `json:"count_only"`
+	Offset    int                   `json:"offset"`
+	Sort      []adapter.DeviceSort  `json:"sort"`
+	Filter    *adapter.DeviceFilter `json:"filter"`
+	Group     string                `json:"group"`
+	Fields    []adapter.DeviceField `json:"fields"`
+	Limit     *int                  `json:"limit"`
 }
 
 func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestID string) {
@@ -57,7 +60,7 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 	if input.Limit != nil {
 		limit = *input.Limit
 	}
-	page, searchErr := h.client.Devices().Search(r.Context(), adapter.DeviceQuery{Sort: input.Sort, Filter: input.Filter, Group: group, Fields: input.Fields, Limit: limit})
+	page, searchErr := h.client.Devices().Search(r.Context(), adapter.DeviceQuery{Offset: input.Offset, CountOnly: input.CountOnly, Recursive: input.Recursive, Sort: input.Sort, Filter: input.Filter, Group: group, Fields: input.Fields, Limit: limit})
 	if searchErr != nil && len(page.Items) == 0 {
 		h.writeOperationErrorWithWarnings(w, requestID, searchErr, page.Warnings)
 		return

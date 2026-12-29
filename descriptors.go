@@ -283,7 +283,7 @@ func BaselineDescriptors() []OperationDescriptor {
 			Duration:           DurationBounded,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceObserved,
-			NativeMethods:      []string{"HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
+			NativeMethods:      []string{"HostGroup.GetSubgroups", "HostGroup.GetGroupInfoEx", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
 		},
 	}
 	out := make([]OperationDescriptor, len(raw))

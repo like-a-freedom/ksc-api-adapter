@@ -61,11 +61,17 @@ func (c *Client) GetGroupInfo(ctx context.Context, budget *Budget, traceID [16]b
 	return group, err
 }
 
+// MaxHostWindow bounds the size of one native search result even for a count.
+const MaxHostWindow = 100000
+
 // FindHostsRequest describes one bounded native host search.
 type FindHostsRequest struct {
 	DisplayNameAscending *bool
 	DisplayNameEqual     string
 	GroupID              int
+	Descendants          []int
+	Offset               int
+	CountOnly            bool
 	Fields               []string
 	RowsLimit            int
 	AccessorLifetimeSec  int
@@ -74,6 +80,7 @@ type FindHostsRequest struct {
 // HostSearchResult contains only evidence needed for the public page.
 type HostSearchResult struct {
 	Rows       []HostRow
+	Count      int
 	Exhausted  bool
 	CleanupErr error
 }
@@ -126,21 +133,25 @@ func (c *Client) SearchHosts(ctx context.Context, budget *Budget, traceID [16]by
 	if err != nil {
 		return result, err
 	}
-	limit := min(found.Count, req.RowsLimit)
+	result.Count = found.Count
+	if req.CountOnly {
+		return result, nil
+	}
+	limit := min(max(0, found.Count-req.Offset), req.RowsLimit)
 	result.Rows = make([]HostRow, 0, limit)
 	for len(result.Rows) < limit {
-		rows, err := c.getItemsChunk(ctx, budget, traceID, found.Accessor, len(result.Rows), limit-len(result.Rows))
+		rows, err := c.getItemsChunk(ctx, budget, traceID, found.Accessor, req.Offset+len(result.Rows), limit-len(result.Rows))
 		if err != nil || len(rows) == 0 {
 			return result, err
 		}
 		result.Rows = append(result.Rows, rows...)
 	}
-	result.Exhausted = len(result.Rows) == found.Count
+	result.Exhausted = req.Offset+len(result.Rows) >= found.Count
 	return result, nil
 }
 
 func (c *Client) findHosts(ctx context.Context, budget *Budget, traceID [16]byte, req FindHostsRequest) (collection, error) {
-	if req.GroupID < 0 || req.RowsLimit <= 0 || req.AccessorLifetimeSec <= 0 || req.AccessorLifetimeSec > 7200 {
+	if req.GroupID < 0 || req.Offset < 0 || req.Offset >= MaxHostWindow || req.RowsLimit > MaxHostWindow+1 || len(req.Descendants) >= maxBranchGroups || req.RowsLimit <= 0 || req.AccessorLifetimeSec <= 0 || req.AccessorLifetimeSec > 7200 {
 		return collection{}, transportErr(MethodFindHosts, "validation", true, ErrMalformedResponse)
 	}
 	if !budget.valid() {
@@ -155,17 +166,32 @@ func (c *Client) findHosts(ctx context.Context, budget *Budget, traceID [16]byte
 	}
 	params := map[string]any{
 		ParamCurVSOnly: true,
-		ParamRowsLimit: req.RowsLimit,
+		ParamRowsLimit: min(MaxHostWindow+1, req.RowsLimit+req.Offset),
 	}
 	filter := fmt.Sprintf("(%s = %d)", AttrGroupID, req.GroupID)
+	if len(req.Descendants) > 0 {
+		var groups strings.Builder
+		groups.WriteString("(|" + filter)
+		for _, id := range req.Descendants {
+			if id <= 0 || id > math.MaxInt32 {
+				return collection{}, ErrMalformedResponse
+			}
+			if _, err := fmt.Fprintf(&groups, "(%s = %d)", AttrGroupID, id); err != nil {
+				return collection{}, err
+			}
+		}
+		groups.WriteByte(')')
+		filter = groups.String()
+	}
 	if req.DisplayNameEqual != "" {
 		literal := strings.ReplaceAll(req.DisplayNameEqual, `"`, `""`)
 		filter = fmt.Sprintf(`(&%s(%s = "%s"))`, filter, AttrDisplayName, literal)
 	}
-	order := make([]any, 0, 1)
+	order := make([]any, 0, 2)
 	if req.DisplayNameAscending != nil {
 		order = append(order, map[string]any{"type": "params", "value": map[string]any{"Name": AttrDisplayName, "Asc": *req.DisplayNameAscending}})
 	}
+	order = append(order, map[string]any{"type": "params", "value": map[string]any{"Name": AttrHostName, "Asc": true}})
 	payload := map[string]any{
 		"wstrFilter":        filter,
 		"vecFieldsToReturn": fields,

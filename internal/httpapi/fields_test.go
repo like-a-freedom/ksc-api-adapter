@@ -16,7 +16,7 @@ func TestDeviceFieldDiscovery(t *testing.T) {
 		query         string
 		status, count int
 	}{
-		{query: "", status: 200, count: 4},
+		{query: "", status: 200, count: 5},
 		{query: "?name=display_name&use=select", status: 200, count: 1},
 		{query: "?use=filter", status: 200, count: 1},
 		{query: "?use=sort", status: 200, count: 1},
@@ -67,8 +67,8 @@ func TestDeviceFieldDiscovery(t *testing.T) {
 				if c := item.Constraints; c != nil && (c.MinLength != 1 || c.MaxLength != 256 || c.Pattern == "") {
 					t.Fatal("invalid literal constraints")
 				}
-				want, ok := map[string][]string{"display_name": {"eq"}, "fqdn": {}, "status": {}, "last_seen": {}}[item.ID]
-				typ := map[string]string{"display_name": "string", "fqdn": "string", "status": "status", "last_seen": "date-time"}[item.ID]
+				want, ok := map[string][]string{"display_name": {"eq"}, "fqdn": {}, "status": {}, "last_seen": {}, "group": {}}[item.ID]
+				typ := map[string]string{"display_name": "string", "fqdn": "string", "status": "status", "last_seen": "date-time", "group": "group"}[item.ID]
 				if !ok || item.Type != typ || item.Operators == nil || !slices.Equal(item.Operators, want) || item.Sortable != (item.ID == "display_name") {
 					t.Fatalf("field %+v", item)
 				}

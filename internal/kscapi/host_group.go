@@ -60,7 +60,7 @@ func (c *Client) GetGroupInfoNative(ctx context.Context, budget *Budget, groupID
 }
 
 func (c *Client) GetSubgroups(ctx context.Context, budget *Budget, groupID int) (jsontext.Value, error) {
-	return c.callEnvelopeParams(ctx, budget, MethodGetSubgroups, map[string]any{"nGroupId": groupID})
+	return c.callEnvelopeParams(ctx, budget, MethodGetSubgroups, map[string]any{"nGroupId": groupID, "nDepth": 0})
 }
 
 func (c *Client) GetGroupIdByName(ctx context.Context, budget *Budget, name string) (int, error) {

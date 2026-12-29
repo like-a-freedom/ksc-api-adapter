@@ -13,8 +13,8 @@ const (
 	maximumSearchLimit = 100
 )
 
-// Search returns direct members of one authenticated group root. It never
-// follows descendants and owns the native accessor until cleanup completes.
+// Search returns direct members by default. An explicit branch search authorizes
+// each group before requesting any host rows or total.
 func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, resultErr error) {
 	page = DevicePage{Items: make([]Device, 0), Coverage: CoverageUnknown}
 	if d == nil || d.client == nil || d.client.gate == nil {
@@ -35,6 +35,9 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 
 	if q.Group.IsZero() {
 		return page, &Error{Code: ErrInvalidReference, Message: "group reference is required", Path: "group"}
+	}
+	if q.Offset < 0 || q.Offset >= kscapi.MaxHostWindow || q.CountOnly && (q.Offset != 0 || q.Limit != 0 || q.Sort != nil || q.Fields != nil) {
+		return page, apiError(ErrInvalidRequest, "invalid offset or count options", nil)
 	}
 	if q.Limit < 0 || q.Limit > maximumSearchLimit {
 		return page, &Error{Code: ErrInvalidRequest, Message: "limit must be between 0 and 100", Path: "limit"}
@@ -75,32 +78,48 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
+			Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
 	if err := authorize(nil); err != nil {
 		return page, err
 	}
-	role, err := decodeGroupRootRef(c.key, c.generation, q.Group)
-	if err != nil {
-		return page, err
-	}
 	traceID := trace.ID
 	budget := c.budget()
-	groupID, err := c.resolveRootGroup(searchCtx, budget, traceID, role)
+	groupID, err := c.resolveGroupID(searchCtx, budget, traceID, q.Group)
 	if err != nil {
-		return page, upstreamError("could not resolve requested group", err)
+		return page, err
 	}
 	if err := authorize(new(groupID)); err != nil {
 		return page, err
+	}
+	branch, err := c.native.SearchBranch(searchCtx, budget, groupID, q.Recursive)
+	if err != nil {
+		return page, upstreamError("could not resolve requested branch", err)
+	}
+	for _, id := range branch.IDs[1:] {
+		if err := authorize(new(id)); err != nil {
+			return page, err
+		}
+	}
+	if q.Group.isChild {
+		if _, err := c.native.GetGroupInfo(searchCtx, budget, traceID, groupID); err != nil {
+			return page, upstreamError("could not confirm requested group", err)
+		}
+	}
+	limit = min(limit, kscapi.MaxHostWindow-q.Offset)
+	rowLimit := limit + 1
+	if q.CountOnly {
+		rowLimit = kscapi.MaxHostWindow + 1
+		projection = nil
 	}
 	var name string
 	if filter != nil {
 		name = filter.Value
 	}
 	result, err := c.native.SearchHosts(searchCtx, budget, traceID, kscapi.FindHostsRequest{
-		DisplayNameAscending: ascending, DisplayNameEqual: name, GroupID: groupID, Fields: projection, RowsLimit: limit + 1, AccessorLifetimeSec: 60,
+		DisplayNameAscending: ascending, DisplayNameEqual: name, GroupID: groupID, Descendants: branch.IDs[1:], Offset: q.Offset, CountOnly: q.CountOnly, Fields: projection, RowsLimit: rowLimit, AccessorLifetimeSec: 60,
 	})
 	if result.CleanupErr != nil {
 		page.Warnings = append(page.Warnings, Warning{Code: ErrCleanupFailed, Title: "KSC result cleanup could not be confirmed", Recovery: "The server will expire any outstanding result set."})
@@ -108,14 +127,24 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	// Check the complete observed scope, including the lookahead, before
 	// projecting a single item or disclosing a count.
 	for _, row := range result.Rows {
-		if row.GroupID == nil || *row.GroupID != groupID || row.VServerID == nil || *row.VServerID != 0 {
+		if row.GroupID == nil || row.VServerID == nil || *row.VServerID != 0 {
+			return page, apiError(ErrNotFound, "requested group is unavailable", nil)
+		}
+		if _, visible := branch.Paths[*row.GroupID]; !visible {
 			return page, apiError(ErrNotFound, "requested group is unavailable", nil)
 		}
 	}
 	returned := min(len(result.Rows), limit)
 	page.Items = make([]Device, 0, returned)
 	for _, row := range result.Rows[:returned] {
-		page.Items = append(page.Items, projectDevice(c.key, c.generation, row, fields))
+		device := projectDevice(c.key, c.generation, row, fields)
+		if device.Group != nil {
+			if *row.GroupID == groupID {
+				device.Group.Ref = q.Group
+			}
+			device.Group.Path = slices.Clone(branch.Paths[*row.GroupID])
+		}
+		page.Items = append(page.Items, device)
 	}
 	if err != nil {
 		if len(page.Items) == 0 {
@@ -126,7 +155,19 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 		return page, page.Error
 	}
 	switch {
+	case q.CountOnly:
+		if result.Count > kscapi.MaxHostWindow {
+			page.MinimumTotal = new(kscapi.MaxHostWindow + 1)
+			page.Coverage = CoverageTruncated
+			break
+		}
+		page.Total = new(result.Count)
+		page.Coverage = CoverageComplete
+		page.HasMore = boolValue(false)
 	case len(result.Rows) > limit:
+		if q.Offset+limit < kscapi.MaxHostWindow {
+			page.NextOffset = new(q.Offset + limit)
+		}
 		page.Coverage = CoverageTruncated
 		page.HasMore = boolValue(true)
 	case result.Exhausted:
@@ -136,22 +177,25 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	return page, nil
 }
 
-func (c *Client) resolveRootGroup(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, role RootRole) (int, error) {
-	switch role {
-	case RoleManaged:
-		return c.native.GroupIdGroups(ctx, budget, traceID)
-	case RoleUnassigned:
-		return c.native.GroupIdUnassigned(ctx, budget, traceID)
-	default:
-		return 0, invalidReference()
-	}
-}
-
 func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fields []DeviceField) Device {
 	device := Device{Origin: OriginStandalone}
 	for _, field := range fields {
 		var missing, null bool
 		switch field {
+		case DeviceGroupField:
+			if row.GroupID != nil {
+				var ref GroupRef
+				var e error
+				if *row.GroupID == 0 {
+					ref, e = encodeGroupRootRef(key, generation, RoleManaged)
+				} else {
+					ref, e = encodeGroupChildRef(key, generation, *row.GroupID)
+				}
+				if e == nil {
+					device.Group = &DeviceGroup{Ref: ref}
+				}
+			}
+			missing = device.Group == nil
 		case DisplayName:
 			device.DisplayName = row.DisplayName
 			missing, null = row.DisplayName == nil, row.DisplayNameNull

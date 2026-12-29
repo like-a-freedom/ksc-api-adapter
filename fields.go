@@ -10,11 +10,13 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
-func deviceFields() []DeviceField { return []DeviceField{DisplayName, FQDN, Status, LastSeen} }
+func deviceFields() []DeviceField {
+	return []DeviceField{DisplayName, FQDN, Status, LastSeen, DeviceGroupField}
+}
 
 func projectionFields(fields []DeviceField) []DeviceField {
 	if fields == nil {
-		return deviceFields()
+		return []DeviceField{DisplayName, FQDN, Status, LastSeen}
 	}
 	return fields
 }
@@ -31,6 +33,8 @@ func validateProjection(fields []DeviceField) ([]string, error) {
 			return nil, &Error{Code: ErrInvalidRequest, Message: "duplicate field", Path: "fields"}
 		}
 		switch field {
+		case DeviceGroupField:
+			attrs = append(attrs, kscapi.AttrGroupID)
 		case DisplayName:
 			attrs = append(attrs, kscapi.AttrDisplayName)
 		case Status:
@@ -149,6 +153,9 @@ func (d *Devices) DescribeFields(ctx context.Context, q FieldQuery) (page FieldP
 		ops := operators(field)
 		if (q.Name == "" || q.Name == field) && (q.Use == "" || q.Use == "select" || q.Use == "filter" && len(ops) > 0 || q.Use == "sort" && sortable(field)) {
 			def := FieldDefinition{Sortable: sortable(field), ID: field, Type: "string", Operators: ops}
+			if field == DeviceGroupField {
+				def.Type = "group"
+			}
 			if field == Status {
 				def.Type = "status"
 			}

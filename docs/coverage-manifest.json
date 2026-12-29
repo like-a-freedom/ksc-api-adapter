@@ -577,6 +577,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "devices.search",
         "groups.create",
         "groups.get",
         "groups.roots.list",
@@ -596,6 +597,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "devices.search",
         "groups.get_subgroups"
       ],
       "domain": "groups-devices"

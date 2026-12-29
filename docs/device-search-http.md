@@ -1,6 +1,6 @@
 # Device search over HTTP
 
-19 December 2026 · [OpenAPI](openapi.yaml) · [Go equivalent](public-api.md)
+29 December 2026 · [OpenAPI](openapi.yaml) · [Go equivalent](public-api.md)
 
 ## Start with a scope
 
@@ -31,9 +31,9 @@ Start the [local service](operations.md#zero-config-policy). Run the following i
 
 `GET /v1/groups/roots` returns the managed and unassigned entry points in that order. Select by role. Localized names and numeric group IDs can differ. The operator must be authorized for both roots. A saved group reference can be used as the first request after a restart with the same configuration.
 
-`POST /v1/devices/search` takes one JSON object. The group is required. Omitting `fields` selects `display_name`, `fqdn`, `status` and `last_seen`. Send a nonempty subset for a smaller response. Status contains `state` (ok, critical, warning or unknown). Only unknown states include `raw_code`. Last seen is the UTC time of last visibility to KSC. Neither new field accepts a filter or sort. KSC may supply a single label as the FQDN. Omit `limit` for the configured default. Requests with unknown fields, duplicates, explicit nulls, query parameters or pagination fail validation. Order is unspecified unless you supply `"sort":[{"field":"display_name","order":"asc"}]`. KSC orders before the result limit. Only one key is supported with asc or desc. Tie order is unspecified.
+`POST /v1/devices/search` takes one JSON object. The group is required. Omitting `fields` selects `display_name`, `fqdn`, `status` and `last_seen`. Send a nonempty subset for a smaller response. Status contains `state` (ok, critical, warning or unknown). Only unknown states include `raw_code`. Last seen is the UTC time of last visibility to KSC. Neither new field accepts a filter or sort. KSC may supply a single label as the FQDN. Omit `limit` for the configured default. Requests with unknown fields, duplicates, explicit nulls or query parameters fail validation. KSC orders by its unique host key. To sort primarily by display name, send `"sort":[{"field":"display_name","order":"asc"}]`. Use `desc` to reverse the primary ordering. The host key breaks ties.
 
-Use one optional predicate. KSC applies its native equality comparison together with direct group membership before the row limit. Case comparison follows KSC. The field used in the predicate need not be returned.
+Use one optional predicate. KSC applies its native equality comparison together with the selected group scope before the row limit. Case comparison follows KSC. The field used in the predicate need not be returned.
 
 ```json
 {"group":"<root reference>","fields":["fqdn"],"filter":{"field":"display_name","op":"eq","value":"workstation-1"}}
@@ -49,7 +49,13 @@ Send the returned reference in `GET /v1/devices/{ref}` without a query or body. 
 
 ## Child navigation
 
-Search covers direct members only, with no descendants or other servers. An empty root does not imply an empty inventory. The [KSC 17 experiment](standalone-validation.md#child-group-identity) could not establish a durable child identifier. The first profile omits child navigation.
+Use a reference from `GET /v1/groups/roots` or `GET /v1/groups/{ref}/children`. Search includes direct members by default. To include descendants, request a branch explicitly.
+
+```json
+{"group":"<group reference>","recursive":true,"fields":["display_name","group"],"limit":25}
+```
+
+The optional `group` field includes a reference and, for descendants, a path of names relative to the selected group. Treat names as labels and refresh [child references](resource-references.md#child-group-release-gate) when the hierarchy changes. The adapter checks each resolved group before requesting hosts. The current server is the only source. A missing grant, malformed tree or branch above 1,024 groups including the root or 32 levels deep cannot yield a complete count. Narrow the scope if it exceeds the budget.
 
 ## Field discovery
 
@@ -65,15 +71,18 @@ Omit all parameters for the enabled catalog. Name is exact and case-sensitive (1
 
 The default is the smaller of 50 and `max_rows`. Explicit HTTP limits are integers from 1 through 100 within that configured ceiling. A row cap limits collection size. KSC execution time also depends on the server and inventory.
 
-1. Authenticate and authorize the requested scope, predicate and projection. Verify the reference and resolve the current root ID. Recheck the resolved scope before FindHosts.
-2. Request at most `limit + 1` direct members in the primary server context. Advance by the actual chunk count. A short chunk alone does not establish exhaustion.
+1. Authenticate and authorize the requested scope, predicate and projection. Verify the reference and resolve the current group ID. Recheck the resolved scope before FindHosts.
+2. Request an ordered window up to `offset + limit + 1` members and read at most `limit + 1` rows in the primary server context. Advance by the actual chunk count. A short chunk alone does not establish exhaustion.
 3. Validate group and server ownership on all observed rows including the extra one. Discard the whole page on contradiction. Release each known accessor under a finite cleanup deadline.
-4. Return at most `limit` rows. `returned` equals the item count. Each search starts a fresh traversal. No total, continuation or offset is available.
+4. Return at most `limit` rows. `returned` equals the item count. Pass `next_offset` as `offset` with the same scope, filters, ordering and projection. Each request opens a fresh result. Changes can shift page boundaries. Restart if consistent membership matters. A complete last page covers only its remaining range. When a truncated page has no continuation, narrow the scope.
+
+To count without fetching device rows, send `{"group":"<group reference>","count_only":true}`. Group scope and filters still apply. Omit projection, sorting, limit and offset. KSC supplies the visible total. A count above 100,000 yields `minimum_total: 100001` with truncated coverage and no exact total. This is also the limit for paging. No native handle leaves the request.
 
 | Evidence | coverage | has_more |
 | --- | --- | --- |
 | The bounded result was exhausted with all matches delivered | complete | false |
 | An additional authorized match was observed | truncated | true |
+| Only a lower bound is available for a count | truncated | omitted |
 | Traversal stopped making progress before exhaustion could be established | unknown | omitted |
 | A later read failed after usable rows arrived | partial | omitted |
 

@@ -100,7 +100,7 @@ func newSearchFixture(t *testing.T, fixture searchFixture, authorize adapter.Aut
 			if err := json.Unmarshal(call.Body, &request); err != nil {
 				t.Errorf("decode FindHosts request: %v", err)
 			}
-			if fixture.wantDescending && (len(request.Order) != 1 || request.Order[0].Type != "params" || request.Order[0].Value.Name != "KLHST_WKS_DN" || request.Order[0].Value.Asc == nil || *request.Order[0].Value.Asc) {
+			if fixture.wantDescending && (len(request.Order) != 2 || request.Order[1].Value.Name != "KLHST_WKS_HOSTNAME" || request.Order[1].Value.Asc == nil || !*request.Order[1].Value.Asc || request.Order[0].Type != "params" || request.Order[0].Value.Name != "KLHST_WKS_DN" || request.Order[0].Value.Asc == nil || *request.Order[0].Value.Asc) {
 				t.Error("expected descending native display name order")
 			}
 			want := fixture.wantFilter

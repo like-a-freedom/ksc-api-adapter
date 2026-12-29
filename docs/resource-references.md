@@ -48,12 +48,14 @@ Start with the configured primary context, current virtual server only and no se
 
 ## Child group release gate
 
-**First profile decision.** The [standalone experiment](standalone-validation.md#child-group-identity) did not establish a durable selector. Keep child discovery disabled. Reopen this decision only with new identity and authorization evidence. Require a native group key and an independent immutable identity witness or a demonstrated non-reusable native UID. Never bind by path, display name, parent or a recyclable numeric ID alone. Record the verified fields and canonical string representation for the tested build before enabling the codec. Use `HostGroup.FindGroups` with `KLGRP_FIND_FROM_CUR_VS_ONLY=true`, `KLSRVH_SLAVE_REC_DEPTH=0`, a parent-ID filter and bounded `ChunkAccessor` traversal with explicit release (note that `FindGroups` has no server-side row cap; fall back to `HostGroup.GetSubgroups` only if `FindGroups` lacks required fields and responses remain strictly bounded by `MaxBytes`). Use the same group prefix and MAC with selector array `["child", key, witness]` or `["child", uid]` according to that evidence. Enable only the proven form. Reject child selectors before lookup in the baseline.
+The [standalone experiment](standalone-validation.md#child-group-identity) did not establish a durable selector. The existing `grp_c_1_` format binds a numeric group ID to this target. It is suitable for navigating the current hierarchy. Refresh the path and reference before making changes. Deletion followed by ID reuse can make a saved reference ambiguous. Names and paths supply context only. Avoid treating these references as long-lived identity evidence.
+
+Before promising durable child identity, require a non-reused UID or an independent immutable witness and perform the following checks.
 
 1. In a disposable hierarchy exercise empty and mixed roots, a grandchild and duplicate labels under different parents. Verify direct enumeration, bounded reads, stable references across fresh sessions and process restarts, and a bounded direct lookup with no tree scan.
 2. Rename and move a child. Verify identity survives while current parent and permissions are rechecked on every use. Test restricted accounts, revoked rights and a move outside authority with unchanged key and generation.
 3. Delete and recreate a group under the same name. Require stale references to fail. Exercise recycled keys with a controlled peer and establish the witness semantics independently on the supported build. Absence of observed reuse alone proves nothing.
-4. Save sanitized evidence in [standalone validation](standalone-validation.md). If any check is inconclusive, ship only the baseline and disclose the root-only limitation. Never substitute recursive search.
+4. Save sanitized evidence in [standalone validation](standalone-validation.md). Document any limits on reuse. A branch search gives no extra identity guarantee.
 
 ## Evidence and remaining checks
 

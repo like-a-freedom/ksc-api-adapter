@@ -54,11 +54,14 @@ The group facade provides `Get`, `Children`, `Create`, `Update` and `Delete`. Us
 
 ## Device reads
 
-`client.Devices().Search(ctx, query)` returns `(DevicePage, error)`. Only direct members of the selected root on the configured primary server are eligible.
+`client.Devices().Search(ctx, query)` returns `(DevicePage, error)`. The default scope covers direct members on the current server. See [paging and count limits](device-search-http.md#work-and-result-bounds).
 
 | DeviceQuery field | Rule |
 | --- | --- |
-| `Group` | A nonzero `GroupRef` issued for the current target |
+| `Group` | A nonzero root or child `GroupRef` issued for the current target |
+| `Recursive` | Include descendants after checking each resolved group. Request `DeviceGroupField` to locate returned rows. |
+| `Offset` | For continuation use the last page’s `*NextOffset`. Positions can shift between reads. |
+| `CountOnly` | Omit fields, offset, sort and limit. Check `Total` or `MinimumTotal`. |
 | `Fields` | `nil` selects `DisplayName`, `FQDN`, `Status` and `LastSeen`. Select a subset without duplicates. Empty slices fail locally. |
 | `Filter` | Optional `adapter.DisplayNameIs("workstation-1")`. Policies must check `Intent.Filter` independently of projected `Intent.Fields` at both authorization steps. |
 | `Sort` | Optional `[]adapter.DeviceSort{{Field: adapter.DisplayName, Order: "asc"}}`. Only one key, asc or desc. Check Intent.Sort independently of projection. |

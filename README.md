@@ -60,7 +60,7 @@ printf 'Authorization: Bearer %s\\n' "$(cat ./adapter/operator.token)" |
 ```
 
 Look for `managed` and `unassigned` in the `items` array. Use the `ref` from either group to
-[search its direct members](docs/device-search-http.md). Check `coverage` before you use the results.
+[search a group or branch](docs/device-search-http.md). Check `coverage` before you use the results.
 An empty group can still have devices in its subgroups.
 
 If the request fails, check the [account, certificate and file permissions](docs/operations.md).
@@ -97,7 +97,7 @@ func Roots(ctx context.Context, client *adapter.Client) (adapter.RootPage, error
 | Find the two roots | `GET /v1/groups/roots` | `client.Groups().Roots(ctx)` |
 | List available fields and operators | `GET /v1/devices/fields` | `client.Devices().DescribeFields(ctx, query)` |
 | Read a device by reference | `GET /v1/devices/{ref}` | `client.Devices().Get(ctx, ref, nil)` |
-| Search direct group members | `POST /v1/devices/search` | `client.Devices().Search(ctx, query)` |
+| Search or count devices in a group or branch | `POST /v1/devices/search` | `client.Devices().Search(ctx, query)` |
 
 By default, search returns `display_name`, `fqdn`, `status` and `last_seen`.
 You can select fields, filter by exact display name, order by display name and limit the result.

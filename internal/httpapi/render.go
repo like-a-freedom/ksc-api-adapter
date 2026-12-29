@@ -17,12 +17,15 @@ type rootPage struct {
 }
 
 type devicePage struct {
-	Items    []deviceItem        `json:"items"`
-	Returned int                 `json:"returned"`
-	Coverage adapter.Coverage    `json:"coverage"`
-	HasMore  *bool               `json:"has_more,omitempty"`
-	Error    *problemDiagnostic  `json:"error,omitempty"`
-	Warnings []problemDiagnostic `json:"warnings,omitempty"`
+	MinimumTotal *int                `json:"minimum_total,omitempty"`
+	Total        *int                `json:"total,omitempty"`
+	NextOffset   *int                `json:"next_offset,omitempty"`
+	Items        []deviceItem        `json:"items"`
+	Returned     int                 `json:"returned"`
+	Coverage     adapter.Coverage    `json:"coverage"`
+	HasMore      *bool               `json:"has_more,omitempty"`
+	Error        *problemDiagnostic  `json:"error,omitempty"`
+	Warnings     []problemDiagnostic `json:"warnings,omitempty"`
 }
 
 type rootItem struct {
@@ -38,15 +41,16 @@ type deviceStatus struct {
 }
 
 type deviceItem struct {
-	ETag        string         `json:"etag,omitempty"`
-	Status      *deviceStatus  `json:"status,omitempty"`
-	Ref         *string        `json:"ref,omitempty"`
-	Unresolved  string         `json:"unresolved,omitempty"`
-	Origin      adapter.Origin `json:"origin"`
-	LastSeen    *time.Time     `json:"last_seen,omitempty"`
-	FQDN        *string        `json:"fqdn,omitempty"`
-	DisplayName *string        `json:"display_name,omitempty"`
-	Issues      []fieldIssue   `json:"issues,omitempty"`
+	Group       *adapter.DeviceGroup `json:"group,omitempty"`
+	ETag        string               `json:"etag,omitempty"`
+	Status      *deviceStatus        `json:"status,omitempty"`
+	Ref         *string              `json:"ref,omitempty"`
+	Unresolved  string               `json:"unresolved,omitempty"`
+	Origin      adapter.Origin       `json:"origin"`
+	LastSeen    *time.Time           `json:"last_seen,omitempty"`
+	FQDN        *string              `json:"fqdn,omitempty"`
+	DisplayName *string              `json:"display_name,omitempty"`
+	Issues      []fieldIssue         `json:"issues,omitempty"`
 }
 
 type fieldIssue struct {
@@ -81,7 +85,7 @@ func renderDevicePage(w http.ResponseWriter, page adapter.DevicePage, requestID 
 	for _, item := range page.Items {
 		items = append(items, renderDevice(item))
 	}
-	response := devicePage{
+	response := devicePage{MinimumTotal: page.MinimumTotal, Total: page.Total, NextOffset: page.NextOffset,
 		Items: items, Returned: len(items), Coverage: page.Coverage,
 		HasMore: page.HasMore, Warnings: renderWarningsWithRequestID(page.Warnings, requestID),
 	}
@@ -132,7 +136,7 @@ func renderDevice(item adapter.Device) deviceItem {
 		value := item.Ref.String()
 		ref = &value
 	}
-	device := deviceItem{
+	device := deviceItem{Group: item.Group,
 		ETag: item.ETag,
 		Ref:  ref, Unresolved: item.Unresolved, Origin: item.Origin,
 		DisplayName: item.DisplayName, FQDN: item.FQDN, LastSeen: item.LastSeen,
