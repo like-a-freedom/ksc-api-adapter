@@ -54,7 +54,7 @@ func PolicyClosureDescriptors() []OperationDescriptor {
 		readDesc(OpListPolicyProfileSummaries, "listPolicyProfileSummaries", "PolicyProfiles.EnumProfiles"),
 		updateDesc(OpSetPolicyProfilePriority, "setPolicyProfilePriorities", BlastRadiusGroupSubtree, "PolicyProfiles.PutPriorities"),
 		readDesc(OpGetEffectiveContents, "getEffectivePolicyContents", "PolicyProfiles.GetEffectivePolicyContents"),
-		readDesc(OpGetActivePolicyProfiles, "getActivePolicyProfiles", "Srvview.KLPOL_PROFILE_HST"),
+		readDesc(OpGetActivePolicyProfiles, "getActivePolicyProfiles", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
 		readDesc(OpExportPolicyProfile, "exportPolicyProfile", "PolicyProfiles.ExportProfile"),
 		updateDesc(OpImportPolicyProfile, "importPolicyProfile", BlastRadiusGroupSubtree, "PolicyProfiles.ImportProfile"),
 		readDesc(OpExportPolicyBlob, "exportPolicy", "Policy.ExportPolicy"),

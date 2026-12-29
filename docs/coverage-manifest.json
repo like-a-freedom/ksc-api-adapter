@@ -13,9 +13,9 @@
   "effective_internal_methods": 69,
   "summary_by_mapping_status": {
     "descriptor": 700,
-    "internal_helper": 70,
-    "excluded": 129,
-    "gap": 0
+    "internal_helper": 69,
+    "gap": 1,
+    "excluded": 129
   },
   "methods": [
     {
@@ -63,10 +63,13 @@
         "ad.child_computers.list",
         "ad.child_ous.list",
         "ad.groups.list",
+        "deployments.install.create",
         "devices.move",
         "devices.search",
         "groups.children.list",
-        "scan_ranges.list"
+        "scan_ranges.list",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "kscapi_present": true,
       "domain": "mechanics"
@@ -84,10 +87,13 @@
         "ad.child_computers.list",
         "ad.child_ous.list",
         "ad.groups.list",
+        "deployments.install.create",
         "devices.move",
         "devices.search",
         "groups.children.list",
-        "scan_ranges.list"
+        "scan_ranges.list",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "kscapi_present": true,
       "domain": "mechanics"
@@ -274,6 +280,7 @@
       "descriptor_ids": [
         "devices.users.search",
         "inventory.software.search",
+        "policies.effective_profiles.get",
         "tasks.search"
       ]
     },
@@ -291,6 +298,7 @@
       "descriptor_ids": [
         "devices.users.search",
         "inventory.software.search",
+        "policies.effective_profiles.get",
         "tasks.search"
       ]
     },
@@ -308,6 +316,7 @@
       "descriptor_ids": [
         "devices.users.search",
         "inventory.software.search",
+        "policies.effective_profiles.get",
         "tasks.search"
       ]
     },
@@ -325,6 +334,7 @@
       "descriptor_ids": [
         "devices.users.search",
         "inventory.software.search",
+        "policies.effective_profiles.get",
         "tasks.search"
       ]
     },
@@ -494,7 +504,16 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "groups.roots.list"
+        "deployments.install.create",
+        "devices.get",
+        "devices.move",
+        "devices.search",
+        "groups.children.list",
+        "groups.get",
+        "groups.roots.list",
+        "packages.deployment.get",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -509,7 +528,16 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "groups.roots.list"
+        "deployments.install.create",
+        "devices.get",
+        "devices.move",
+        "devices.search",
+        "groups.children.list",
+        "groups.get",
+        "groups.roots.list",
+        "packages.deployment.get",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -621,7 +649,9 @@
       "kscapi_present": true,
       "descriptor_ids": [
         "devices.search",
-        "groups.get_subgroups"
+        "groups.get_subgroups",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "domain": "groups-devices"
     },
@@ -905,7 +935,8 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "devices.tags.get"
+        "devices.tags.get",
+        "devices.tags.set"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -1041,6 +1072,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "devices.tags.set",
         "tags.set_tags"
       ],
       "domain": "groups-devices"
@@ -1055,6 +1087,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "devices.tags.set",
         "tags.list"
       ],
       "kscapi_present": true,
@@ -1496,8 +1529,12 @@
         "devices.move",
         "devices.software.read",
         "devices.tags.get",
+        "devices.tags.set",
         "devices.task_events.list",
         "groups.get_host_products",
+        "packages.deployment.get",
+        "tasks.deployment.get",
+        "tasks.deployment.run",
         "update_agents.get_update_agents_display_info_for_host"
       ],
       "kscapi_present": true,
@@ -1513,8 +1550,12 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "deployments.install.create",
         "devices.move",
-        "devices.search"
+        "devices.search",
+        "packages.deployment.get",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"
@@ -1650,7 +1691,8 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
-        "groups.ss_read"
+        "groups.ss_read",
+        "policies.host_settings.get"
       ],
       "domain": "groups-devices"
     },
@@ -2508,6 +2550,9 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "deployments.install.create",
+        "tasks.deployment.get",
+        "tasks.deployment.run",
         "tasks.get"
       ],
       "kscapi_present": true,
@@ -2523,6 +2568,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "tasks.deployment.run",
         "tasks.run"
       ],
       "kscapi_present": true,
@@ -2583,6 +2629,8 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "tasks.deployment.get",
+        "tasks.deployment.run",
         "tasks.stats.get"
       ],
       "kscapi_present": true,
@@ -2599,6 +2647,9 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "deployments.install.create",
+        "tasks.deployment.get",
+        "tasks.deployment.run",
         "tasks.stats2.get"
       ],
       "domain": "tasks"
@@ -2645,7 +2696,10 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
-        "tasks.data.get"
+        "deployments.install.create",
+        "tasks.data.get",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "domain": "tasks"
     },
@@ -2660,6 +2714,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "deployments.install.create",
         "tasks.create"
       ],
       "domain": "tasks"
@@ -2732,6 +2787,9 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "deployments.install.create",
+        "tasks.deployment.get",
+        "tasks.deployment.run",
         "tasks.start_event.get"
       ],
       "domain": "tasks"
@@ -2744,12 +2802,9 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "descriptor",
+      "mapping_status": "gap",
       "kscapi_present": true,
-      "domain": "tasks",
-      "descriptor_ids": [
-        "tasks.results.list"
-      ]
+      "domain": "tasks"
     },
     {
       "class": "Tasks",
@@ -2771,9 +2826,12 @@
       "disposition": "expose",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00637.html",
       "effective_disposition": "expose",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "tasks"
+      "domain": "tasks",
+      "descriptor_ids": [
+        "tasks.results.list"
+      ]
     },
     {
       "class": "Tasks",
@@ -2845,7 +2903,18 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "tasks.group.get"
+        "deployments.install.create",
+        "tasks.cancel",
+        "tasks.deployment.get",
+        "tasks.deployment.run",
+        "tasks.events.list",
+        "tasks.get",
+        "tasks.group.get",
+        "tasks.results.list",
+        "tasks.resume",
+        "tasks.stats.get",
+        "tasks.stats2.get",
+        "tasks.suspend"
       ],
       "kscapi_present": true,
       "domain": "tasks"
@@ -3136,6 +3205,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "policies.group.assignments.list",
         "policies.group.list"
       ],
       "kscapi_present": true,
@@ -3151,6 +3221,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "policies.group.assignments.effective.list",
         "policies.group.effective.list"
       ],
       "kscapi_present": true,
@@ -3253,7 +3324,8 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
-        "policies.profiles.list"
+        "policies.profiles.list",
+        "policies.profiles.summaries.list"
       ],
       "kscapi_present": true,
       "domain": "policies"
@@ -5464,7 +5536,11 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
-        "packages.get_package_info2"
+        "deployments.install.create",
+        "packages.deployment.get",
+        "packages.get_package_info2",
+        "tasks.deployment.get",
+        "tasks.deployment.run"
       ],
       "domain": "delivery"
     },

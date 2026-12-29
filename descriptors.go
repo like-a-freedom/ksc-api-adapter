@@ -270,7 +270,7 @@ func BaselineDescriptors() []OperationDescriptor {
 			Duration:           DurationBounded,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceObserved,
-			NativeMethods:      []string{"HostGroup.GetHostInfo"},
+			NativeMethods:      []string{"HostGroup.GetHostInfo", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned"},
 		},
 		{
 			ID:                 OpSearchDevices,
@@ -283,7 +283,7 @@ func BaselineDescriptors() []OperationDescriptor {
 			Duration:           DurationBounded,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceObserved,
-			NativeMethods:      []string{"HostGroup.GetSubgroups", "HostGroup.GetGroupInfoEx", "QueriesStorage.GetQuery", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
+			NativeMethods:      []string{"HostGroup.GetSubgroups", "HostGroup.GetGroupInfoEx", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "QueriesStorage.GetQuery", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
 		},
 	}
 	out := make([]OperationDescriptor, len(raw))
@@ -309,7 +309,7 @@ func CoreDescriptors() []OperationDescriptor {
 			Duration:           DurationBounded,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceObserved,
-			NativeMethods:      []string{"HostGroup.GetGroupInfoEx"},
+			NativeMethods:      []string{"HostGroup.GetGroupInfoEx", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned"},
 		},
 		{
 			ID:                 OpListGroupChildren,
@@ -322,7 +322,7 @@ func CoreDescriptors() []OperationDescriptor {
 			Duration:           DurationBounded,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceObserved,
-			NativeMethods:      []string{"HostGroup.FindGroups", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
+			NativeMethods:      []string{"HostGroup.FindGroups", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
 		},
 		{
 			ID:                 OpCreateGroup,
@@ -376,7 +376,7 @@ func CoreDescriptors() []OperationDescriptor {
 			MaxTargets:         100,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceDocumented,
-			NativeMethods:      []string{"HostGroup.MoveHostsToGroup", "HostGroup.GetHostInfo", "HostGroup.GetGroupInfoEx", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
+			NativeMethods:      []string{"HostGroup.MoveHostsToGroup", "HostGroup.GetHostInfo", "HostGroup.GetGroupInfoEx", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
 		},
 		{
 			ID:                 OpUpdateDevice,
