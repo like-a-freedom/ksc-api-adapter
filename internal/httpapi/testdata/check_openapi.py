@@ -85,8 +85,14 @@ for key in operations:
         check(param["in"] == "query" and param["name"] == "type" and param["required"]
               and param["schema"] == {"type": "integer", "enum": [0, 1, 2]}, "stored query type")
     elif path == "/v1/devices/{ref}":
-        check([p for p in op["parameters"] if "in" in p] == [{"name": "ref", "in": "path", "required": True,
+        check([p for p in op["parameters"] if p.get("in") == "path"] == [{"name": "ref", "in": "path", "required": True,
                                     "schema": {"$ref": "#/components/schemas/DeviceRef"}}], "detail path")
+        query = [p for p in op["parameters"] if p.get("in") == "query"]
+        if method == "GET":
+            check(len(query) == 1 and query[0]["name"] == "fields" and query[0]["explode"] is False
+                  and query[0]["schema"]["uniqueItems"], "detail fields")
+        else:
+            check(not query, "unexpected device mutation query")
     else:
         check(all(p.get("$ref") in {"#/components/parameters/IfMatch", "#/components/parameters/PreferWait"}
                   for p in op.get("parameters", [])), f"unexpected parameters on {key}")
@@ -130,7 +136,7 @@ for case in suite["Examples"]:
     body = case["Body"]
     validator(response["content"][media]["schema"]).validate(body)
     if status == 200 and path == "/v1/devices/fields":
-        literal = search["properties"]["filter"]["properties"]["value"]
+        literal = spec["components"]["schemas"]["DeviceFilter"]["properties"]["value"]
         for field in body["items"]:
             if "constraints" in field:
                 check(field["constraints"] == {k: literal[k] for k in ("minLength", "maxLength", "pattern")},

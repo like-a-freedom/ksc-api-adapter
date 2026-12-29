@@ -301,7 +301,7 @@ func TestDiscoverSelectableFieldAndSearch(t *testing.T) {
 	client, peer, group := newSearchFixture(t, searchFixture{count: 1, rows: []searchFixtureRow{searchRow("host", "agent", 55, 0)}}, allowAllIntents, adapter.Limits{})
 	defer closeAdapterClient(t, client)
 	fields, err := client.Devices().DescribeFields(t.Context(), adapter.FieldQuery{Use: "select"})
-	if err != nil || len(fields.Items) != 5 || len(peer.Calls()) != 0 {
+	if err != nil || len(fields.Items) != 14 || len(peer.Calls()) != 0 {
 		t.Fatalf("discovery=%+v err=%v", fields, err)
 	}
 	page, err := client.Devices().Search(t.Context(), adapter.DeviceQuery{Group: group, Fields: []adapter.DeviceField{fields.Items[0].ID}})

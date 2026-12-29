@@ -2,17 +2,56 @@ package kscapiadapter
 
 import (
 	"context"
+	"net/netip"
 	"regexp"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
-func deviceFields() []DeviceField {
-	return []DeviceField{DisplayName, FQDN, Status, LastSeen, DeviceGroupField}
+type deviceColumn struct {
+	id             DeviceField
+	attr, kind, op string
 }
+
+var deviceColumns = [...]deviceColumn{
+	{DisplayName, kscapi.AttrDisplayName, "string", "eq"},
+	{FQDN, kscapi.AttrFQDN, "string", "eq"},
+	{Status, kscapi.AttrStatusID, "status", "eq"},
+	{LastSeen, kscapi.AttrLastVisible, "date-time", "lt"},
+	{DeviceGroupField, kscapi.AttrGroupID, "group", ""},
+	{Connection, kscapi.AttrHostFlags, "connection", ""},
+	{Unassigned, kscapi.AttrFromUnassigned, "boolean", ""},
+	{ManagedByOtherServer, kscapi.AttrManagedElsewhere, "boolean", ""},
+	{AgentVersion, kscapi.AttrAgentVersion, "string", "eq"},
+	{LastAgentConnection, kscapi.AttrAgentConnected, "date-time", ""},
+	{OperatingSystem, kscapi.AttrOperatingSystem, "string", "eq"},
+	{Architecture, kscapi.AttrArchitecture, "string", ""},
+	{IPv4, kscapi.AttrHostIP, "ipv4", "eq"},
+	{CreatedAt, kscapi.AttrHostCreated, "date-time", ""},
+}
+
+func deviceFields() []DeviceField {
+	fields := make([]DeviceField, 0, len(deviceColumns))
+	for _, c := range deviceColumns {
+		fields = append(fields, c.id)
+	}
+	return fields
+}
+func (field DeviceField) column() deviceColumn {
+	for _, c := range deviceColumns {
+		if c.id == field {
+			return c
+		}
+	}
+	return deviceColumn{}
+}
+
+// IsSelectable checks the same catalog used by discovery and projection.
+func (field DeviceField) IsSelectable() bool { return field.column().attr != "" }
 
 func projectionFields(fields []DeviceField) []DeviceField {
 	if fields == nil {
@@ -24,7 +63,7 @@ func projectionFields(fields []DeviceField) []DeviceField {
 func sortable(field DeviceField) bool { return field == DisplayName }
 
 func validateProjection(fields []DeviceField) ([]string, error) {
-	if len(fields) == 0 || len(fields) > len(deviceFields()) {
+	if len(fields) == 0 || len(fields) > len(deviceColumns) {
 		return nil, &Error{Code: ErrInvalidRequest, Message: "invalid projection size", Path: "fields"}
 	}
 	attrs := make([]string, 0, len(fields))
@@ -32,20 +71,11 @@ func validateProjection(fields []DeviceField) ([]string, error) {
 		if slices.Contains(fields[:i], field) {
 			return nil, &Error{Code: ErrInvalidRequest, Message: "duplicate field", Path: "fields"}
 		}
-		switch field {
-		case DeviceGroupField:
-			attrs = append(attrs, kscapi.AttrGroupID)
-		case DisplayName:
-			attrs = append(attrs, kscapi.AttrDisplayName)
-		case Status:
-			attrs = append(attrs, kscapi.AttrStatusID)
-		case LastSeen:
-			attrs = append(attrs, kscapi.AttrLastVisible)
-		case FQDN:
-			attrs = append(attrs, kscapi.AttrFQDN)
-		default:
+		column := field.column()
+		if column.attr == "" {
 			return nil, &Error{Code: ErrUnsupportedField, Message: "field is not supported", Path: "fields"}
 		}
+		attrs = append(attrs, column.attr)
 	}
 	return attrs, nil
 }
@@ -54,11 +84,13 @@ func validateProjection(fields []DeviceField) ([]string, error) {
 const filterValuePattern = `^[^?*\[\]\x00-\x1f\x7f-\x9f]+$`
 const maxFilterLength = 256
 
+var timestampSeconds = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
 var validLiteral = regexp.MustCompile(filterValuePattern)
 
 func operators(field DeviceField) []string {
-	if field == DisplayName {
-		return []string{"eq"}
+	if op := field.column().op; op != "" {
+		return []string{op}
 	}
 	return []string{}
 }
@@ -70,17 +102,74 @@ func (f *DeviceFilter) clone() *DeviceFilter {
 	return new(*f)
 }
 
-func (f *DeviceFilter) validate() error {
-	if f == nil {
-		return nil
+const maxDeviceFilters = 7
+
+// Valid reports whether this field, operator and value form a supported filter.
+func (f DeviceFilter) Valid() bool {
+	var q kscapi.HostCriteria
+	return f.apply(&q)
+}
+func (f DeviceFilter) apply(q *kscapi.HostCriteria) bool {
+	if f.Op == "" || f.Field.column().op != f.Op || !utf8.ValidString(f.Value) || utf8.RuneCountInString(f.Value) > maxFilterLength || !validLiteral.MatchString(f.Value) {
+		return false
 	}
-	if !slices.Contains(operators(f.Field), f.Op) {
-		return &Error{Code: ErrInvalidRequest, Message: "unsupported field or operator", Path: "filter"}
+	switch f.Field {
+	case DisplayName:
+		q.Name = f.Value
+	case FQDN:
+		q.FQDN = f.Value
+	case AgentVersion:
+		q.AgentVersion = f.Value
+	case OperatingSystem:
+		q.OS = f.Value
+	case IPv4:
+		addr, err := netip.ParseAddr(f.Value)
+		if err != nil || !addr.Is4() || addr.IsUnspecified() {
+			return false
+		}
+		q.Address = addr
+	case Status:
+		switch StatusState(f.Value) {
+		case StatusOK:
+			q.Status = new(0)
+		case StatusCritical:
+			q.Status = new(1)
+		case StatusWarning:
+			q.Status = new(2)
+		default:
+			return false
+		}
+	case LastSeen:
+		before, err := time.Parse(time.RFC3339, f.Value)
+		if err != nil || !timestampSeconds.MatchString(f.Value) || before.UTC().Year() < 1 || before.UTC().Year() > 9999 {
+			return false
+		}
+		q.Before = &before
+	default:
+		return false
 	}
-	if !utf8.ValidString(f.Value) || utf8.RuneCountInString(f.Value) > maxFilterLength || !validLiteral.MatchString(f.Value) {
-		return &Error{Code: ErrInvalidRequest, Message: "invalid literal", Path: "filter.value"}
+	return true
+}
+
+func deviceCriteria(one *DeviceFilter, and []DeviceFilter) (kscapi.HostCriteria, error) {
+	var criteria kscapi.HostCriteria
+	if and != nil && (one != nil || len(and) == 0 || len(and) > maxDeviceFilters) {
+		return criteria, &Error{Code: ErrInvalidRequest, Message: "use one filter or one nonempty conjunction", Path: "and"}
 	}
-	return nil
+	if one != nil {
+		and = []DeviceFilter{*one}
+	}
+	for i, f := range and {
+		for _, prior := range and[:i] {
+			if f.Field == prior.Field {
+				return criteria, &Error{Code: ErrInvalidRequest, Message: "duplicate filter field", Path: "and"}
+			}
+		}
+		if !f.apply(&criteria) {
+			return criteria, &Error{Code: ErrInvalidRequest, Message: "unsupported field, operator or value", Path: "filter.value"}
+		}
+	}
+	return criteria, nil
 }
 
 // FieldQuery narrows discovery by exact public name and intended use.
@@ -152,17 +241,8 @@ func (d *Devices) DescribeFields(ctx context.Context, q FieldQuery) (page FieldP
 	for _, field := range deviceFields() {
 		ops := operators(field)
 		if (q.Name == "" || q.Name == field) && (q.Use == "" || q.Use == "select" || q.Use == "filter" && len(ops) > 0 || q.Use == "sort" && sortable(field)) {
-			def := FieldDefinition{Sortable: sortable(field), ID: field, Type: "string", Operators: ops}
-			if field == DeviceGroupField {
-				def.Type = "group"
-			}
-			if field == Status {
-				def.Type = "status"
-			}
-			if field == LastSeen {
-				def.Type = "date-time"
-			}
-			if q.IncludeConstraints && len(ops) > 0 {
+			def := FieldDefinition{Sortable: sortable(field), ID: field, Type: field.column().kind, Operators: ops}
+			if q.IncludeConstraints && def.Type == "string" && len(ops) > 0 {
 				def.Constraints = &StringConstraints{MinLength: 1, MaxLength: maxFilterLength, Pattern: filterValuePattern}
 			}
 			page.Items = append(page.Items, def)

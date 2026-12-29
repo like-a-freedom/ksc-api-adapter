@@ -16,9 +16,9 @@ func TestDeviceFieldDiscovery(t *testing.T) {
 		query         string
 		status, count int
 	}{
-		{query: "", status: 200, count: 5},
+		{query: "", status: 200, count: 14},
 		{query: "?name=display_name&use=select", status: 200, count: 1},
-		{query: "?use=filter", status: 200, count: 1},
+		{query: "?use=filter", status: 200, count: 7},
 		{query: "?use=sort", status: 200, count: 1},
 		{query: "?name=display_name&include=constraints", status: 200, count: 1},
 		{query: "?include=constraints", status: 422},
@@ -67,8 +67,8 @@ func TestDeviceFieldDiscovery(t *testing.T) {
 				if c := item.Constraints; c != nil && (c.MinLength != 1 || c.MaxLength != 256 || c.Pattern == "") {
 					t.Fatal("invalid literal constraints")
 				}
-				want, ok := map[string][]string{"display_name": {"eq"}, "fqdn": {}, "status": {}, "last_seen": {}, "group": {}}[item.ID]
-				typ := map[string]string{"display_name": "string", "fqdn": "string", "status": "status", "last_seen": "date-time", "group": "group"}[item.ID]
+				want, ok := map[string][]string{"display_name": {"eq"}, "fqdn": {"eq"}, "status": {"eq"}, "last_seen": {"lt"}, "group": {}, "connection": {}, "unassigned": {}, "managed_by_other_server": {}, "agent_version": {"eq"}, "last_agent_connection": {}, "os": {"eq"}, "architecture": {}, "ipv4": {"eq"}, "created_at": {}}[item.ID]
+				typ := map[string]string{"display_name": "string", "fqdn": "string", "status": "status", "last_seen": "date-time", "group": "group", "connection": "connection", "unassigned": "boolean", "managed_by_other_server": "boolean", "agent_version": "string", "last_agent_connection": "date-time", "os": "string", "architecture": "string", "ipv4": "ipv4", "created_at": "date-time"}[item.ID]
 				if !ok || item.Type != typ || item.Operators == nil || !slices.Equal(item.Operators, want) || item.Sortable != (item.ID == "display_name") {
 					t.Fatalf("field %+v", item)
 				}

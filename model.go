@@ -82,8 +82,17 @@ type RootPage struct {
 type DeviceField string
 
 const (
-	DisplayName      DeviceField = "display_name"
-	DeviceGroupField DeviceField = "group"
+	DisplayName          DeviceField = "display_name"
+	DeviceGroupField     DeviceField = "group"
+	Connection           DeviceField = "connection"
+	Unassigned           DeviceField = "unassigned"
+	ManagedByOtherServer DeviceField = "managed_by_other_server"
+	AgentVersion         DeviceField = "agent_version"
+	LastAgentConnection  DeviceField = "last_agent_connection"
+	OperatingSystem      DeviceField = "os"
+	Architecture         DeviceField = "architecture"
+	IPv4                 DeviceField = "ipv4"
+	CreatedAt            DeviceField = "created_at"
 
 	FQDN DeviceField = "fqdn"
 
@@ -97,18 +106,34 @@ type DeviceGroup struct {
 	Path []string `json:"path,omitempty"`
 }
 
+// DeviceConnection reports the three independent flags observed by KSC.
+type DeviceConnection struct {
+	Visible        bool `json:"visible"`
+	AgentInstalled bool `json:"agent_installed"`
+	AgentAlive     bool `json:"agent_alive"`
+}
+
 // Device is a snapshot of a KSC record.
 type Device struct {
-	Group       *DeviceGroup
-	ETag        string
-	Ref         *DeviceRef
-	Origin      Origin
-	Unresolved  string
-	DisplayName *string
-	FQDN        *string
-	Status      *DeviceStatus
-	LastSeen    *time.Time
-	Issues      []FieldIssue
+	Connection           *DeviceConnection
+	Unassigned           *bool
+	ManagedByOtherServer *bool
+	AgentVersion         *string
+	LastAgentConnection  *time.Time
+	OS                   *string
+	Architecture         *string
+	IPv4                 *string
+	CreatedAt            *time.Time
+	Group                *DeviceGroup
+	ETag                 string
+	Ref                  *DeviceRef
+	Origin               Origin
+	Unresolved           string
+	DisplayName          *string
+	FQDN                 *string
+	Status               *DeviceStatus
+	LastSeen             *time.Time
+	Issues               []FieldIssue
 }
 
 // DevicePage is the response of searchDevices.
@@ -123,7 +148,7 @@ type DevicePage struct {
 	Warnings     []Warning
 }
 
-// DeviceFilter selects a literal display name using KSC equality.
+// DeviceFilter is a single typed comparison from the device field catalog.
 type DeviceFilter struct {
 	Field DeviceField `json:"field"`
 	Op    string      `json:"op"`
@@ -143,6 +168,7 @@ type DeviceSort struct {
 
 // DeviceQuery is a searchDevices request.
 type DeviceQuery struct {
+	And       []DeviceFilter
 	Recursive bool
 	CountOnly bool
 	Offset    int
@@ -214,6 +240,7 @@ const (
 // Intent is a normalized, authorized request passing from the boundary to the
 // KSC anti-corruption layer.
 type Intent struct {
+	And              []DeviceFilter
 	Recursive        bool
 	CountOnly        bool
 	Offset           int

@@ -104,11 +104,15 @@ func TestOpenAPIContract(t *testing.T) {
 				`"filter":{"field":"display_name","op":"eq","value":""}`,
 				`"filter":{"field":"display_name","op":"eq","value":"\u0000"}`,
 				`"filter":{"field":"display_name","op":"eq","value":"` + strings.Repeat("a", 257) + `"}`,
-				`"filter":{"field":"fqdn","op":"eq","value":"demo"}`,
+				`"filter":{"field":"fqdn","op":"eq","value":"demo*"}`,
 				`"filter":{"field":"display_name","op":"ne","value":"demo"}`,
 				`"filter":{"field":"display_name","op":"eq","value":"demo","extra":false}`, `"sort":[{"field":"display_name","order":"bad"}]`, `"sort":[]`, `"sort":[{"field":"status","order":"asc"}]`} {
 				invalid := fmt.Sprintf(`{"group":%q,%s}`, group.String(), extra)
 				add(t, search, 422, performSearch(h, "application/json", invalid), invalid)
+			}
+			for _, opts := range []string{`"filter":{"field":"fqdn","op":"eq","value":"demo"}`, `"recursive":false,"fields":["group","agent_version","connection","os","architecture","last_agent_connection"]`, `"count_only":true,"and":[{"field":"status","op":"eq","value":"ok"},{"field":"last_seen","op":"lt","value":"2026-10-25T10:20:30Z"}]`} {
+				req := fmt.Sprintf(`{"group":%q,%s}`, group.String(), opts)
+				add(t, search, 200, performSearch(h, "application/json", req), req)
 			}
 			filtered := fmt.Sprintf(`{"group":%q,"fields":["display_name","fqdn","status","last_seen"],"filter":{"field":"display_name","op":"eq","value":"demo"}}`, group.String())
 			add(t, search, 200, performSearch(h, "application/json", filtered), filtered)
@@ -122,7 +126,8 @@ func TestOpenAPIContract(t *testing.T) {
 			const detail = "/v1/devices/{ref}"
 			path := "/v1/devices/" + *page.Items[0].Ref
 			add(t, detail, 200, perform(h, "GET", path, bearerCanary), "")
-			add(t, detail, 422, perform(h, "GET", path+"?fields=status", bearerCanary), "")
+			add(t, detail, 200, perform(h, "GET", path+"?fields=status", bearerCanary), "")
+			add(t, detail, 422, perform(h, "GET", path+"?fields=status,status", bearerCanary), "")
 			minimal := fmt.Sprintf(`{"group":%q}`, group.String())
 			add(t, search, 200, performSearch(h, "application/json", minimal), minimal)
 			denied = true

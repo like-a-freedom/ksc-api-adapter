@@ -31,13 +31,15 @@ Start the [local service](operations.md#zero-config-policy). Run the following i
 
 `GET /v1/groups/roots` returns the managed and unassigned entry points in that order. Select by role. Localized names and numeric group IDs can differ. The operator must be authorized for both roots. A saved group reference can be used as the first request after a restart with the same configuration.
 
-`POST /v1/devices/search` takes one JSON object. The group is required. Omitting `fields` selects `display_name`, `fqdn`, `status` and `last_seen`. Send a nonempty subset for a smaller response. Status contains `state` (ok, critical, warning or unknown). Only unknown states include `raw_code`. Last seen is the UTC time of last visibility to KSC. Neither new field accepts a filter or sort. KSC may supply a single label as the FQDN. Omit `limit` for the configured default. Requests with unknown fields, duplicates, explicit nulls or query parameters fail validation. KSC orders by its unique host key. To sort primarily by display name, send `"sort":[{"field":"display_name","order":"asc"}]`. Use `desc` to reverse the primary ordering. The host key breaks ties.
+`POST /v1/devices/search` takes one JSON object. The group is required. Omitting `fields` selects `display_name`, `fqdn`, `status` and `last_seen`. Send a nonempty subset for a smaller response. Status contains `state` (ok, critical, warning or unknown). Only unknown states include `raw_code`. Last seen is the UTC time of last visibility to KSC. KSC may supply a single label as the FQDN. Omit `limit` for the configured default. Requests with unknown fields, duplicates, explicit nulls or query parameters fail validation. KSC orders by its unique host key. To sort primarily by display name, send `"sort":[{"field":"display_name","order":"asc"}]`. Use `desc` to reverse the primary ordering. The host key breaks ties.
 
-Use one optional predicate. KSC applies its native equality comparison together with the selected group scope before the row limit. Case comparison follows KSC. The field used in the predicate need not be returned.
+Use `filter` for one comparison. For a conjunction pass `and` with one to seven comparisons, each on a distinct field. Omit `filter` when using `and`. Conditions apply on KSC before the result limit. You can filter by fields omitted from the projection.
 
 ```json
-{"group":"<root reference>","fields":["fqdn"],"filter":{"field":"display_name","op":"eq","value":"workstation-1"}}
+{"group":"<group reference>","recursive":true,"and":[{"field":"status","op":"eq","value":"warning"},{"field":"last_seen","op":"lt","value":"2026-12-24T05:10:00Z"}],"fields":["display_name","group","connection","last_agent_connection"]}
 ```
+
+Equality (`eq`) is available for display name, FQDN, agent version, OS name, IPv4 address and status. Status must be `ok`, `critical` or `warning`. The string comparison follows KSC rules. The IPv4 address must be a nonzero dotted decimal address. The only time filter is `last_seen` with `lt` and an RFC 3339 timestamp at whole seconds with an explicit zone. Equality at the cutoff and missing timestamps do not match.
 
 The value must contain 1–256 Unicode code points. The adapter rejects C0 and C1 controls, DEL and the [KSC wildcard characters](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00002.html) `?`, `*`, `[` and `]` before dispatch. Send quotes as ordinary JSON string content. The adapter handles KSC quoting. Unsupported predicates return 422.
 
@@ -45,7 +47,19 @@ Each returned device includes `origin: standalone` and either `ref` or `unresolv
 
 ## Lookup by reference
 
-Send the returned reference in `GET /v1/devices/{ref}` without a query or body. Redact the path in proxy logs. The response is a single device with the default projection. The adapter verifies the current host key, agent instance, server and group access. An inaccessible or replaced device returns 404. The lookup never enumerates the group.
+Send the returned reference in `GET /v1/devices/{ref}` without a body. For a narrow projection use `?fields=display_name,group,connection,agent_version,last_agent_connection`. Redact the path in proxy logs. The response is a single device with the default projection. The adapter verifies the current host key, agent instance, server and group access. An inaccessible or replaced device returns 404. The lookup never enumerates the group.
+
+## Reading a device profile
+
+The extra fields follow the [KSC 17 host attributes](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00012.html). Request only the fields needed for the current question.
+
+| Field | Observation |
+| --- | --- |
+| `connection` | KSC visibility, Network Agent installation and activity flags. Visibility alone cannot establish that an operation will succeed. |
+| `unassigned`, `managed_by_other_server` | Placement in the unassigned tree and evidence of another manager. Check the agent separately. |
+| `agent_version`, `last_agent_connection` | Agent build and last connection to KSC. An empty build carries no version information. The connection timestamp does not prove synchronization. |
+| `os`, `architecture`, `ipv4` | OS label, reported CPU architecture and recorded IPv4. Hardware and addresses can change. |
+| `created_at` | Creation time of this KSC record. Group membership may date from a different event. |
 
 ## Child navigation
 
@@ -65,7 +79,7 @@ Use `GET /v1/devices/fields?name=display_name&use=select&include=constraints` wi
 {"items":[{"id":"display_name","type":"string","operators":["eq"],"constraints":{"minLength":1,"maxLength":256,"pattern":"^[^?*\\[\\]\\x00-\\x1f\\x7f-\\x9f]+$"},"sortable":true}],"returned":1,"coverage":"complete","has_more":false}
 ```
 
-Omit all parameters for the enabled catalog. Name is exact and case-sensitive (1–64 Unicode code points). Unknown names and valid uses with no matches return a complete empty list. Supported uses are `select`, `filter` and `sort`. Only `display_name` supports `eq`. Only display_name supports sorting. Request `include=constraints` with an exact name to include literal restrictions. Empty or repeated values, other parameters and invalid uses return 422. Additional filters, sort keys and other projections require [separate checks](quality-and-release.md#review-regression-checks). The adapter never emulates unsupported filters with an inventory scan.
+Omit all parameters for the enabled catalog. Name is exact and case-sensitive (1–64 Unicode code points). Unknown names and valid uses with no matches return a complete empty list. Supported uses are `select`, `filter` and `sort`. Only display_name supports sorting. Request `include=constraints` with an exact string field name to include literal restrictions. Empty or repeated values, other parameters and invalid uses return 422. Additional filters, sort keys and other projections require [separate checks](quality-and-release.md#review-regression-checks). The adapter never emulates unsupported filters with an inventory scan.
 
 ## Work and result bounds
 

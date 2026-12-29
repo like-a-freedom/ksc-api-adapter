@@ -63,7 +63,8 @@ The group facade provides `Get`, `Children`, `Create`, `Update` and `Delete`. Us
 | `Offset` | For continuation use the last page’s `*NextOffset`. Positions can shift between reads. |
 | `CountOnly` | Omit fields, offset, sort and limit. Check `Total` or `MinimumTotal`. |
 | `Fields` | `nil` selects `DisplayName`, `FQDN`, `Status` and `LastSeen`. Select a subset without duplicates. Empty slices fail locally. |
-| `Filter` | Optional `adapter.DisplayNameIs("workstation-1")`. Policies must check `Intent.Filter` independently of projected `Intent.Fields` at both authorization steps. |
+| `Filter` | Optional `adapter.DisplayNameIs("workstation-1")`. See [typed filters](device-search-http.md#start-with-a-scope). |
+| `And` | Up to seven distinct typed filters in place of `Filter`. Check `Intent.And` and `Intent.Filter` independently of `Intent.Fields` at every authorization step. |
 | `Sort` | Optional `[]adapter.DeviceSort{{Field: adapter.DisplayName, Order: "asc"}}`. Only one key, asc or desc. Check Intent.Sort independently of projection. |
 | `Limit` | Zero selects the smaller of 50 and `MaxRows`. Explicit limits must be 1–100 and within `MaxRows`. The HTTP boundary rejects explicit zero. |
 
@@ -75,7 +76,7 @@ Each Device carries `OriginStandalone` and either a `Ref` or `Unresolved`. An em
 
 Call `client.Devices().DescribeFields(ctx, adapter.FieldQuery{Use: "select"})` to obtain a FieldPage and error. Pass an item ID in DeviceQuery.Fields. Optional Name matches an exact public ID and must be set when requesting IncludeConstraints for a filterable field. The [discovery contract](device-search-http.md#field-discovery) defines permitted uses. Policies must explicitly allow OpListDeviceFields for the enabled projection. Discovery does not grant search rights.
 
-Child groups remain a design proposal. The [release checks](quality-and-release.md#review-regression-checks) apply before any host exposes them.
+Refresh child group references when the tree changes. The [release checks](quality-and-release.md#review-regression-checks) apply before any host exposes them.
 
 ## Results and errors
 

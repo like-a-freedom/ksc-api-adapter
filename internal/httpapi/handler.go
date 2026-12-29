@@ -161,7 +161,7 @@ func businessRoutes() []route {
 		{method: http.MethodPatch, path: "/v1/groups/{ref}/preview", operationID: "previewUpdateGroup", serve: (*Handler).serveGroupUpdatePreview},
 		{method: http.MethodDelete, path: "/v1/groups/{ref}", operationID: "deleteGroup", serve: (*Handler).serveGroupDelete},
 		{method: http.MethodDelete, path: "/v1/groups/{ref}/preview", operationID: "previewDeleteGroup", serve: (*Handler).serveGroupDeletePreview},
-		{method: http.MethodGet, path: "/v1/devices/{ref}", operationID: "getDevice", serve: (*Handler).serveDevice},
+		{method: http.MethodGet, path: "/v1/devices/{ref}", operationID: "getDevice", acceptsQuery: true, serve: (*Handler).serveDevice},
 		{method: http.MethodPatch, path: "/v1/devices/{ref}", operationID: "updateDevice", serve: (*Handler).serveDeviceUpdate},
 		{method: http.MethodPatch, path: "/v1/devices/{ref}/preview", operationID: "previewUpdateDevice", serve: (*Handler).serveDeviceUpdatePreview},
 		{method: http.MethodDelete, path: "/v1/devices/{ref}", operationID: "deleteDevice", serve: (*Handler).serveDeviceDelete},

@@ -41,16 +41,25 @@ type deviceStatus struct {
 }
 
 type deviceItem struct {
-	Group       *adapter.DeviceGroup `json:"group,omitempty"`
-	ETag        string               `json:"etag,omitempty"`
-	Status      *deviceStatus        `json:"status,omitempty"`
-	Ref         *string              `json:"ref,omitempty"`
-	Unresolved  string               `json:"unresolved,omitempty"`
-	Origin      adapter.Origin       `json:"origin"`
-	LastSeen    *time.Time           `json:"last_seen,omitempty"`
-	FQDN        *string              `json:"fqdn,omitempty"`
-	DisplayName *string              `json:"display_name,omitempty"`
-	Issues      []fieldIssue         `json:"issues,omitempty"`
+	Connection           *adapter.DeviceConnection `json:"connection,omitempty"`
+	Unassigned           *bool                     `json:"unassigned,omitempty"`
+	ManagedByOtherServer *bool                     `json:"managed_by_other_server,omitempty"`
+	AgentVersion         *string                   `json:"agent_version,omitempty"`
+	LastAgentConnection  *time.Time                `json:"last_agent_connection,omitempty"`
+	OS                   *string                   `json:"os,omitempty"`
+	Architecture         *string                   `json:"architecture,omitempty"`
+	IPv4                 *string                   `json:"ipv4,omitempty"`
+	CreatedAt            *time.Time                `json:"created_at,omitempty"`
+	Group                *adapter.DeviceGroup      `json:"group,omitempty"`
+	ETag                 string                    `json:"etag,omitempty"`
+	Status               *deviceStatus             `json:"status,omitempty"`
+	Ref                  *string                   `json:"ref,omitempty"`
+	Unresolved           string                    `json:"unresolved,omitempty"`
+	Origin               adapter.Origin            `json:"origin"`
+	LastSeen             *time.Time                `json:"last_seen,omitempty"`
+	FQDN                 *string                   `json:"fqdn,omitempty"`
+	DisplayName          *string                   `json:"display_name,omitempty"`
+	Issues               []fieldIssue              `json:"issues,omitempty"`
 }
 
 type fieldIssue struct {
@@ -136,9 +145,11 @@ func renderDevice(item adapter.Device) deviceItem {
 		value := item.Ref.String()
 		ref = &value
 	}
-	device := deviceItem{Group: item.Group,
-		ETag: item.ETag,
-		Ref:  ref, Unresolved: item.Unresolved, Origin: item.Origin,
+	device := deviceItem{
+		Connection: item.Connection, Unassigned: item.Unassigned, ManagedByOtherServer: item.ManagedByOtherServer, AgentVersion: item.AgentVersion, LastAgentConnection: item.LastAgentConnection, OS: item.OS, Architecture: item.Architecture, IPv4: item.IPv4, CreatedAt: item.CreatedAt,
+		Group: item.Group,
+		ETag:  item.ETag,
+		Ref:   ref, Unresolved: item.Unresolved, Origin: item.Origin,
 		DisplayName: item.DisplayName, FQDN: item.FQDN, LastSeen: item.LastSeen,
 	}
 	if item.Status != nil {

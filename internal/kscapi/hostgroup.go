@@ -67,7 +67,7 @@ const MaxHostWindow = 100000
 // FindHostsRequest describes one bounded native host search.
 type FindHostsRequest struct {
 	DisplayNameAscending *bool
-	DisplayNameEqual     string
+	Criteria             HostCriteria
 	GroupID              int
 	Descendants          []int
 	Offset               int
@@ -94,6 +94,7 @@ type collection struct {
 // HostRow contains the identity attributes needed to validate a native result
 // and the optional projected fields requested by the caller.
 type HostRow struct {
+	HostAttributes
 	HostName        string
 	DisplayName     *string
 	DisplayNameNull bool
@@ -183,9 +184,9 @@ func (c *Client) findHosts(ctx context.Context, budget *Budget, traceID [16]byte
 		groups.WriteByte(')')
 		filter = groups.String()
 	}
-	if req.DisplayNameEqual != "" {
-		literal := strings.ReplaceAll(req.DisplayNameEqual, `"`, `""`)
-		filter = fmt.Sprintf(`(&%s(%s = "%s"))`, filter, AttrDisplayName, literal)
+	filter, err = req.Criteria.constrain(filter)
+	if err != nil {
+		return collection{}, err
 	}
 	order := make([]any, 0, 2)
 	if req.DisplayNameAscending != nil {
@@ -372,6 +373,9 @@ func decodeHost(params map[string]jsontext.Value) (HostRow, error) {
 		hostName = ""
 	}
 	row := HostRow{HostName: hostName}
+	if e := row.decode(params); e != nil {
+		return HostRow{}, e
+	}
 	if row.DisplayName, row.DisplayNameNull, err = optionalString(params[AttrDisplayName]); err != nil {
 		return HostRow{}, err
 	}

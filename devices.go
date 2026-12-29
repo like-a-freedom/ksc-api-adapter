@@ -59,7 +59,9 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	}
 	fields = slices.Clone(fields)
 	filter := q.Filter.clone()
-	if err := filter.validate(); err != nil {
+	and := slices.Clone(q.And)
+	criteria, err := deviceCriteria(filter, and)
+	if err != nil {
 		return page, err
 	}
 	var ascending *bool
@@ -78,7 +80,7 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
+			And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
@@ -114,12 +116,8 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 		rowLimit = kscapi.MaxHostWindow + 1
 		projection = nil
 	}
-	var name string
-	if filter != nil {
-		name = filter.Value
-	}
 	result, err := c.native.SearchHosts(searchCtx, budget, traceID, kscapi.FindHostsRequest{
-		DisplayNameAscending: ascending, DisplayNameEqual: name, GroupID: groupID, Descendants: branch.IDs[1:], Offset: q.Offset, CountOnly: q.CountOnly, Fields: projection, RowsLimit: rowLimit, AccessorLifetimeSec: 60,
+		DisplayNameAscending: ascending, Criteria: criteria, GroupID: groupID, Descendants: branch.IDs[1:], Offset: q.Offset, CountOnly: q.CountOnly, Fields: projection, RowsLimit: rowLimit, AccessorLifetimeSec: 60,
 	})
 	if result.CleanupErr != nil {
 		page.Warnings = append(page.Warnings, Warning{Code: ErrCleanupFailed, Title: "KSC result cleanup could not be confirmed", Recovery: "The server will expire any outstanding result set."})
@@ -182,6 +180,35 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 	for _, field := range fields {
 		var missing, null bool
 		switch field {
+		case Connection:
+			if row.Flags != nil {
+				device.Connection = &DeviceConnection{Visible: *row.Flags&1 != 0, AgentInstalled: *row.Flags&4 != 0, AgentAlive: *row.Flags&8 != 0}
+			}
+			missing = device.Connection == nil
+		case Unassigned:
+			device.Unassigned = row.FromUnassigned
+			missing = device.Unassigned == nil
+		case ManagedByOtherServer:
+			device.ManagedByOtherServer = row.ManagedElsewhere
+			missing = device.ManagedByOtherServer == nil
+		case AgentVersion:
+			device.AgentVersion = row.AgentVersion
+			missing = device.AgentVersion == nil
+		case LastAgentConnection:
+			device.LastAgentConnection = row.AgentConnected
+			missing = device.LastAgentConnection == nil
+		case OperatingSystem:
+			device.OS = row.OS
+			missing = device.OS == nil
+		case IPv4:
+			device.IPv4 = row.IPv4
+			missing = device.IPv4 == nil
+		case CreatedAt:
+			device.CreatedAt = row.Created
+			missing = device.CreatedAt == nil
+		case Architecture:
+			device.Architecture = projectArchitecture(row.Architecture)
+			missing = device.Architecture == nil
 		case DeviceGroupField:
 			if row.GroupID != nil {
 				var ref GroupRef
@@ -213,7 +240,7 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 		}
 		if missing {
 			reason := IssueUnknown
-			if null {
+			if null || row.Null[field.column().attr] {
 				reason = IssueNull
 			}
 			device.Issues = append(device.Issues, FieldIssue{Field: field, Reason: reason})
@@ -226,6 +253,24 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 	}
 	device.Ref = &ref
 	return device
+}
+
+func projectArchitecture(id *int) *string {
+	if id == nil {
+		return nil
+	}
+	switch *id {
+	case 1:
+		return new("x86")
+	case 2:
+		return new("x64")
+	case 4:
+		return new("arm64")
+	case 5:
+		return new("e2k")
+	default:
+		return new("unknown")
+	}
 }
 
 // KSC 17 Host general statuses. Numeric order is not severity order.

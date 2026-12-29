@@ -119,11 +119,16 @@ func validateServiceScope(_ context.Context, intent adapter.Intent) error {
 		if len(intent.Fields) == 0 || (intent.Operation == adapter.OpSearchDevices) != (intent.RequestedGroup != nil) {
 			return errors.New("invalid scope or projection")
 		}
-		if intent.Filter != nil && (intent.Operation != adapter.OpSearchDevices || intent.Filter.Field != adapter.DisplayName || intent.Filter.Op != "eq") {
+		if intent.Filter != nil && (intent.Operation != adapter.OpSearchDevices || !intent.Filter.Valid()) {
 			return errors.New("filter is outside the configured read policy")
 		}
+		for _, f := range intent.And {
+			if intent.Operation != adapter.OpSearchDevices || !f.Valid() {
+				return errors.New("invalid device filter")
+			}
+		}
 		for _, field := range intent.Fields {
-			if field != adapter.DisplayName && field != adapter.FQDN && field != adapter.LastSeen && field != adapter.Status && field != adapter.DeviceGroupField {
+			if !field.IsSelectable() {
 				return errors.New("device search projection is outside the configured read policy")
 			}
 		}

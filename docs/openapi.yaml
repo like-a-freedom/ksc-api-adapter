@@ -101,8 +101,13 @@ paths:
   /v1/devices/{ref}:
     get:
       operationId: getDevice
-      summary: Read one visible device with the default projection
+      summary: Read current fields for one visible device
       parameters:
+        - name: fields
+          in: query
+          style: form
+          explode: false
+          schema: {$ref: '#/components/schemas/DeviceFields', uniqueItems: true}
         - name: ref
           in: path
           required: true
@@ -22518,6 +22523,35 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    DeviceFilter:
+      type: object
+      additionalProperties: false
+      required: [field, op, value]
+      properties:
+        field: {type: string, enum: [display_name, fqdn, agent_version, os, ipv4, status, last_seen]}
+        op: {type: string, enum: [eq, lt]}
+        value:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[^?*\[\]\x00-\x1f\x7f-\x9f]+$'
+      allOf:
+        - if: {properties: {field: {const: last_seen}}}
+          then:
+            properties:
+              op: {const: lt}
+              value: {format: date-time, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'}
+          else: {properties: {op: {const: eq}}}
+        - if: {properties: {field: {const: status}}}
+          then: {properties: {value: {enum: [ok, warning, critical]}}}
+        - if: {properties: {field: {const: ipv4}}}
+          then: {properties: {value: {format: ipv4, not: {const: 0.0.0.0}}}}
+    DeviceFields:
+      type: array
+      minItems: 1
+      maxItems: 14
+      uniqueItems: true
+      items: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at]}
     CertificateMetadata:
       type: object
       additionalProperties: false
@@ -22599,6 +22633,7 @@ components:
       type: object
       additionalProperties: false
       required: [group]
+      not: {required: [filter, and]}
       if: {required: [count_only], properties: {count_only: {const: true}}}
       then:
         not: {anyOf: [{required: [fields]}, {required: [sort]}, {required: [limit]}]}
@@ -22625,25 +22660,24 @@ components:
             properties:
               field: {type: string, const: display_name}
               order: {type: string, enum: [asc, desc]}
-        filter:
-          type: object
-          additionalProperties: false
-          required: [field, op, value]
-          properties:
-            field: {type: string, const: display_name}
-            op: {type: string, const: eq}
-            value:
-              type: string
-              minLength: 1
-              maxLength: 256
-              pattern: '^[^?*\[\]\x00-\x1f\x7f-\x9f]+$'
-        fields:
+        filter: {$ref: '#/components/schemas/DeviceFilter'}
+        and:
           type: array
-          default: [display_name, fqdn, status, last_seen]
+          description: Each field may occur only once. All comparisons must match.
           minItems: 1
-          maxItems: 5
-          uniqueItems: true
-          items: {type: string, enum: [display_name, fqdn, status, last_seen, group]}
+          maxItems: 7
+          items: {$ref: '#/components/schemas/DeviceFilter'}
+          allOf:
+            - {contains: {properties: {field: {const: display_name}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: fqdn}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: status}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: last_seen}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: agent_version}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: os}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: ipv4}}}, minContains: 0, maxContains: 1}
+        fields:
+          $ref: '#/components/schemas/DeviceFields'
+          default: [display_name, fqdn, status, last_seen]
       examples:
         - group: grp_1_WyJtYW5hZ2VkIl0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           fields: [display_name]
@@ -22686,7 +22720,34 @@ components:
         - required: [last_seen]
         - required: [issues]
         - required: [group]
+        - required: [connection]
+        - required: [unassigned]
+        - required: [managed_by_other_server]
+        - required: [agent_version]
+        - required: [last_agent_connection]
+        - required: [os]
+        - required: [architecture]
+        - required: [ipv4]
+        - required: [created_at]
       allOf:
+        - if: {required: [connection]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: connection}}}}}}}
+        - if: {required: [unassigned]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: unassigned}}}}}}}
+        - if: {required: [managed_by_other_server]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: managed_by_other_server}}}}}}}
+        - if: {required: [agent_version]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: agent_version}}}}}}}
+        - if: {required: [last_agent_connection]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: last_agent_connection}}}}}}}
+        - if: {required: [os]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: os}}}}}}}
+        - if: {required: [architecture]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: architecture}}}}}}}
+        - if: {required: [ipv4]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: ipv4}}}}}}}
+        - if: {required: [created_at]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: created_at}}}}}}}
         - if: {required: [group]}
           then:
             properties:
@@ -22719,6 +22780,22 @@ components:
             ref: {$ref: '#/components/schemas/GroupAnyRef'}
             path: {type: array, items: {type: string}, maxItems: 32, description: Names below the requested group.}
         origin: {type: string, const: standalone}
+        connection:
+          type: object
+          additionalProperties: false
+          required: [visible, agent_installed, agent_alive]
+          properties:
+            visible: {type: boolean}
+            agent_installed: {type: boolean}
+            agent_alive: {type: boolean}
+        unassigned: {type: boolean}
+        managed_by_other_server: {type: boolean}
+        agent_version: {type: string}
+        last_agent_connection: {type: string, format: date-time, pattern: 'Z$'}
+        os: {type: string}
+        architecture: {type: string, enum: [unknown, x86, x64, arm64, e2k]}
+        ipv4: {type: string, format: ipv4}
+        created_at: {type: string, format: date-time, pattern: 'Z$'}
         display_name: {type: string}
         fqdn: {type: string}
         last_seen: {type: string, format: date-time, pattern: 'Z$'}
@@ -22740,15 +22817,24 @@ components:
             - {contains: {properties: {field: {const: status}}}, minContains: 0, maxContains: 1}
             - {contains: {properties: {field: {const: last_seen}}}, minContains: 0, maxContains: 1}
             - {contains: {properties: {field: {const: group}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: connection}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: unassigned}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: managed_by_other_server}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: agent_version}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: last_agent_connection}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: os}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: architecture}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: ipv4}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: created_at}}}, minContains: 0, maxContains: 1}
           type: array
           minItems: 1
-          maxItems: 5
+          maxItems: 14
           items:
             type: object
             required: [field, reason]
             additionalProperties: false
             properties:
-              field: {type: string, enum: [display_name, fqdn, status, last_seen, group]}
+              field: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at]}
               reason: {type: string, enum: ['null', unknown]}
     DevicePage:
       type: object
