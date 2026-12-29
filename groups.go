@@ -67,7 +67,7 @@ func (g *Groups) Roots(ctx context.Context) (page RootPage, resultErr error) {
 		if err != nil {
 			return RootPage{}, upstreamError(fmt.Sprintf("could not read %s group", root.role), err)
 		}
-		ref, err := encodeGroupRootRef(c.key, c.generation, root.role)
+		ref, err := encodeGroupRootRefForID(c.key, c.generation, root.role, root.id)
 		if err != nil {
 			return RootPage{}, apiError(ErrInternalError, "could not create group reference", err)
 		}

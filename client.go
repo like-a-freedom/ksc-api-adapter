@@ -172,8 +172,7 @@ func (c *Client) VerifyGroupRef(raw string) (GroupRef, bool) {
 	return ref, true
 }
 
-// ResolveGroupID verifies a group reference and returns its native group ID
-// (managed root 0, unassigned root 1, child groups their native IDs).
+// ResolveGroupID verifies a group reference and returns its native group ID.
 func (c *Client) ResolveGroupID(raw string) (int64, bool) {
 	if c == nil {
 		return 0, false
@@ -188,6 +187,9 @@ func (c *Client) ResolveGroupID(raw string) (int64, bool) {
 	}
 	if isChild {
 		return int64(childID), true
+	}
+	if ref.hasRootID {
+		return int64(ref.rootID), true
 	}
 	switch role {
 	case RoleManaged:

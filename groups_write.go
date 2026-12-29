@@ -27,18 +27,48 @@ func (c *Client) resolveGroupID(ctx context.Context, budget *kscapi.Budget, trac
 	if isChild {
 		return childID, nil
 	}
+	var id int
 	if role == RoleManaged {
-		id, err := c.native.GroupIdGroups(ctx, budget, traceID)
+		id, err = c.native.GroupIdGroups(ctx, budget, traceID)
 		if err != nil {
 			return 0, upstreamError("could not resolve managed group", err)
 		}
-		return id, nil
+	} else {
+		id, err = c.native.GroupIdUnassigned(ctx, budget, traceID)
+		if err != nil {
+			return 0, upstreamError("could not resolve unassigned group", err)
+		}
 	}
-	id, err := c.native.GroupIdUnassigned(ctx, budget, traceID)
-	if err != nil {
-		return 0, upstreamError("could not resolve unassigned group", err)
+	if ref.hasRootID && ref.rootID != id {
+		return 0, apiError(ErrNotFound, "requested group is unavailable", nil)
 	}
 	return id, nil
+}
+
+func (c *Client) readGroupRootIDs(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, knownRole RootRole, knownID *int) (groupRootIDs, error) {
+	var roots groupRootIDs
+	if knownID != nil && knownRole == RoleManaged {
+		roots.managed = *knownID
+	} else {
+		id, err := c.native.GroupIdGroups(ctx, budget, traceID)
+		if err != nil {
+			return groupRootIDs{}, upstreamError("could not resolve managed group", err)
+		}
+		roots.managed = id
+	}
+	if knownID != nil && knownRole == RoleUnassigned {
+		roots.unassigned = *knownID
+	} else {
+		id, err := c.native.GroupIdUnassigned(ctx, budget, traceID)
+		if err != nil {
+			return groupRootIDs{}, upstreamError("could not resolve unassigned group", err)
+		}
+		roots.unassigned = id
+	}
+	if !roots.valid() {
+		return groupRootIDs{}, apiError(ErrUpstreamError, "KSC returned contradictory group roles", nil)
+	}
+	return roots, nil
 }
 
 func (c *Client) buildRootGroupView(ref GroupRef, det kscapi.GroupDetails) (GroupView, error) {
@@ -87,7 +117,7 @@ func (c *Client) groupParentRef(ctx context.Context, budget *kscapi.Budget, trac
 		return nil, err
 	}
 	if isRoot {
-		ref, err := encodeGroupRootRef(c.key, c.generation, role)
+		ref, err := encodeGroupRootRefForID(c.key, c.generation, role, parentID)
 		if err != nil {
 			return nil, apiError(ErrInternalError, "could not encode parent reference", err)
 		}
@@ -228,9 +258,15 @@ func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (page GroupCh
 	}
 	items := make([]GroupView, 0, len(res.Rows))
 	for _, row := range res.Rows {
-		if row.ParentID != parentID {
+		if row.ID <= 0 || row.ParentID != parentID {
 			return GroupChildrenPage{}, upstreamError("could not verify child group parent", kscapi.ErrMalformedResponse)
 		}
+		childID := row.ID
+		if err := c.authorize(opCtx, Intent{Operation: OpListGroupChildren, Impact: ImpactRead, TargetGeneration: c.generation, RequestedGroup: new(parentRef), ResolvedGroupID: &childID}); err != nil {
+			return GroupChildrenPage{}, err
+		}
+	}
+	for _, row := range res.Rows {
 		view, err := c.buildGroupView(row, &parentRef)
 		if err != nil {
 			return GroupChildrenPage{}, err

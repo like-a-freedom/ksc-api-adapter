@@ -42,13 +42,16 @@ const (
 	maxReferenceLength = 1024
 )
 
-// GroupRef is an immutable reference to a root role or child group ID. Parsing
-// checks syntax. Only a client with the configured key and generation can verify its tag.
+// GroupRef is an immutable reference to a root role or child group ID. A
+// noncanonical root encoding also carries its native ID. Parsing checks syntax;
+// only a client with the configured key and generation can verify its tag.
 type GroupRef struct {
-	text    string
-	role    RootRole
-	childID int
-	isChild bool
+	text      string
+	role      RootRole
+	rootID    int
+	hasRootID bool
+	childID   int
+	isChild   bool
 }
 
 // DeviceRef identifies a device record by its host key and agent ID.
@@ -123,14 +126,23 @@ func ParseGroupRef(s string) (GroupRef, error) {
 		return GroupRef{text: s, childID: id, isChild: true}, nil
 	}
 	selector, err := parseReference(s, groupPrefix, 1)
+	if err == nil {
+		role := RootRole(selector[0])
+		if !role.valid() {
+			return GroupRef{}, invalidReference()
+		}
+		return GroupRef{text: s, role: role}, nil
+	}
+	selector, err = parseReference(s, groupPrefix, 2)
 	if err != nil {
 		return GroupRef{}, err
 	}
 	role := RootRole(selector[0])
-	if !role.valid() {
+	rootID, err := strconv.Atoi(selector[1])
+	if err != nil || !role.valid() || rootID < 0 || rootID > 2147483647 || strconv.Itoa(rootID) != selector[1] {
 		return GroupRef{}, invalidReference()
 	}
-	return GroupRef{text: s, role: role}, nil
+	return GroupRef{text: s, role: role, rootID: rootID, hasRootID: true}, nil
 }
 
 // ParseDeviceRef validates the canonical encoding without checking authority.
@@ -182,16 +194,50 @@ func encodeGroupRootRef(key ReferenceKey, generation string, role RootRole) (Gro
 	return GroupRef{text: value, role: role}, nil
 }
 
-// groupRecordRef uses the same canonical roots as ResolveGroupID.
-func groupRecordRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
-	switch id {
-	case 0:
-		return encodeGroupRootRef(key, generation, RoleManaged)
-	case 1:
-		return encodeGroupRootRef(key, generation, RoleUnassigned)
-	default:
-		return encodeGroupChildRef(key, generation, id)
+func encodeGroupRootRefWithID(key ReferenceKey, generation string, role RootRole, id int) (GroupRef, error) {
+	if !role.valid() || id < 0 || id > 2147483647 {
+		return GroupRef{}, invalidReference()
 	}
+	value, err := encodeRef(key, groupPrefix, generation, []string{string(role), strconv.Itoa(id)})
+	if err != nil {
+		return GroupRef{}, err
+	}
+	return GroupRef{text: value, role: role, rootID: id, hasRootID: true}, nil
+}
+
+func encodeGroupRootRefForID(key ReferenceKey, generation string, role RootRole, id int) (GroupRef, error) {
+	if (role == RoleManaged && id == 0) || (role == RoleUnassigned && id == 1) {
+		return encodeGroupRootRef(key, generation, role)
+	}
+	return encodeGroupRootRefWithID(key, generation, role, id)
+}
+
+type groupRootIDs struct {
+	managed    int
+	unassigned int
+}
+
+func (ids groupRootIDs) valid() bool {
+	return ids.managed >= 0 && ids.unassigned >= 0 && ids.managed != ids.unassigned
+}
+
+func groupRecordRefWithRoots(key ReferenceKey, generation string, id int, roots groupRootIDs) (GroupRef, error) {
+	if id < 0 || !roots.valid() {
+		return GroupRef{}, invalidReference()
+	}
+	if id == roots.managed {
+		return encodeGroupRootRefForID(key, generation, RoleManaged, id)
+	}
+	if id == roots.unassigned {
+		return encodeGroupRootRefForID(key, generation, RoleUnassigned, id)
+	}
+	return encodeGroupChildRef(key, generation, id)
+}
+
+// groupRecordRef preserves the legacy canonical mapping for older call sites.
+// Operations that have read the live root IDs must use groupRecordRefWithRoots.
+func groupRecordRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
+	return groupRecordRefWithRoots(key, generation, id, groupRootIDs{managed: 0, unassigned: 1})
 }
 
 func encodeGroupChildRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
@@ -224,7 +270,13 @@ func decodeGroupRef(key ReferenceKey, generation string, r GroupRef) (role RootR
 }
 
 func decodeGroupRootRef(key ReferenceKey, generation string, r GroupRef) (RootRole, error) {
-	expected, err := encodeGroupRootRef(key, generation, r.role)
+	var expected GroupRef
+	var err error
+	if r.hasRootID {
+		expected, err = encodeGroupRootRefWithID(key, generation, r.role, r.rootID)
+	} else {
+		expected, err = encodeGroupRootRef(key, generation, r.role)
+	}
 	if err != nil {
 		return "", err
 	}
