@@ -30,7 +30,8 @@ type GroupDetails struct {
 // GroupSearchResult holds bounded direct-child group results and cleanup outcome.
 type GroupSearchResult struct {
 	Rows       []GroupDetails
-	Exhausted  bool
+	Exhausted  bool // The call started at offset zero and reached the end of the result set.
+	HasMore    bool
 	CleanupErr error
 }
 
@@ -75,7 +76,13 @@ func (c *Client) GetGroupDetails(ctx context.Context, budget *Budget, traceID [1
 // FindChildGroups lists direct child groups under parentID with bounded traversal
 // and guaranteed ChunkAccessor release.
 func (c *Client) FindChildGroups(ctx context.Context, budget *Budget, traceID [16]byte, parentID, rowsLimit, lifetimeSec int) (result GroupSearchResult, err error) {
-	if parentID < 0 || rowsLimit <= 0 || lifetimeSec <= 0 || lifetimeSec > 7200 {
+	return c.FindChildGroupsPage(ctx, budget, traceID, parentID, 0, rowsLimit, lifetimeSec)
+}
+
+// FindChildGroupsPage lists one bounded direct-child group window. KSC creates
+// a fresh ordered accessor per call; callers must request each page again.
+func (c *Client) FindChildGroupsPage(ctx context.Context, budget *Budget, traceID [16]byte, parentID, offset, rowsLimit, lifetimeSec int) (result GroupSearchResult, err error) {
+	if parentID < 0 || offset < 0 || offset > 99999 || rowsLimit <= 0 || lifetimeSec <= 0 || lifetimeSec > 7200 {
 		return GroupSearchResult{}, transportErr(MethodFindGroups, "validation", true, ErrMalformedResponse)
 	}
 	if !budget.valid() {
@@ -92,7 +99,9 @@ func (c *Client) FindChildGroups(ctx context.Context, budget *Budget, traceID [1
 	payload := map[string]any{
 		"wstrFilter":        fmt.Sprintf("(%s = %d)", AttrGroupParentID, parentID),
 		"vecFieldsToReturn": groupDetailAttrs,
-		"vecFieldsToOrder":  []any{},
+		"vecFieldsToOrder": []any{
+			map[string]any{"type": "params", "value": map[string]any{"Name": "id", "Asc": true}},
+		},
 		"pParams": map[string]any{
 			ParamCurVSOnly:  true,
 			ParamSlaveDepth: 0,
@@ -123,16 +132,22 @@ func (c *Client) FindChildGroups(ctx context.Context, budget *Budget, traceID [1
 	if err != nil {
 		return result, err
 	}
-	limit := min(found.Count, rowsLimit)
-	result.Rows = make([]GroupDetails, 0, limit)
-	for len(result.Rows) < limit {
-		rows, chunkErr := c.getGroupChunk(ctx, budget, traceID, found.Accessor, len(result.Rows), limit-len(result.Rows))
-		if chunkErr != nil || len(rows) == 0 {
-			return result, chunkErr
-		}
-		result.Rows = append(result.Rows, rows...)
+	if offset >= found.Count {
+		result.Rows = make([]GroupDetails, 0)
+		result.Exhausted = offset == 0
+		return result, nil
 	}
-	result.Exhausted = len(result.Rows) == found.Count
+	limit := min(rowsLimit, found.Count-offset)
+	rows, chunkErr := c.getGroupChunk(ctx, budget, traceID, found.Accessor, offset, limit)
+	if chunkErr != nil {
+		return result, chunkErr
+	}
+	if len(rows) != limit {
+		return result, transportErr(MethodGetItemsChunk, "decode", true, ErrMalformedResponse)
+	}
+	result.Rows = rows
+	result.HasMore = offset+len(rows) < found.Count
+	result.Exhausted = offset == 0 && !result.HasMore
 	return result, nil
 }
 

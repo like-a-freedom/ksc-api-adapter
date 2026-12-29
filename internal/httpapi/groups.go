@@ -2,9 +2,10 @@ package httpapi
 
 import (
 	"context"
-
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,12 +136,43 @@ func (h *Handler) serveGroupChildren(w *responseWriter, r *http.Request, request
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	page, err := h.client.Groups().Children(r.Context(), ref)
+	pageRequest, ok := groupChildrenPageRequest(r)
+	if !ok {
+		WriteProblem(w, http.StatusUnprocessableEntity, "invalid_query", "Expected optional integer offset and limit query parameters", requestID, "query", nil)
+		return
+	}
+	page, err := h.client.Groups().ChildrenPage(r.Context(), ref, pageRequest)
 	if err != nil {
 		h.writeOperationErrorWithWarnings(w, requestID, err, page.Warnings)
 		return
 	}
 	h.writeJSONWithETag(w, http.StatusOK, "", page)
+}
+
+func groupChildrenPageRequest(r *http.Request) (adapter.GroupChildrenPageRequest, bool) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return adapter.GroupChildrenPageRequest{}, false
+	}
+	var request adapter.GroupChildrenPageRequest
+	for name, all := range values {
+		if len(all) != 1 || all[0] == "" {
+			return adapter.GroupChildrenPageRequest{}, false
+		}
+		value, err := strconv.ParseInt(all[0], 10, 32)
+		if err != nil {
+			return adapter.GroupChildrenPageRequest{}, false
+		}
+		switch name {
+		case "offset":
+			request.Offset = int(value)
+		case "limit":
+			request.Limit = new(int(value))
+		default:
+			return adapter.GroupChildrenPageRequest{}, false
+		}
+	}
+	return request, true
 }
 
 type createGroupBody struct {

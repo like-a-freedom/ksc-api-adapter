@@ -58,10 +58,12 @@ type GroupView struct {
 
 // GroupChildrenPage holds a bounded direct-child group listing.
 type GroupChildrenPage struct {
-	Items    []GroupView `json:"items"`
-	Coverage Coverage    `json:"coverage"`
-	HasMore  *bool       `json:"has_more,omitempty"`
-	Warnings []Warning   `json:"warnings,omitempty"`
+	Items      []GroupView `json:"items"`
+	Offset     int         `json:"offset"`
+	NextOffset *int        `json:"next_offset,omitempty"`
+	Coverage   Coverage    `json:"coverage"`
+	HasMore    *bool       `json:"has_more,omitempty"`
+	Warnings   []Warning   `json:"warnings,omitempty"`
 }
 
 // CreateGroupInput specifies the parent group and name for a new child group.

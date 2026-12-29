@@ -213,74 +213,9 @@ func (g *Groups) Get(ctx context.Context, ref GroupRef) (view GroupView, resultE
 	return view, nil
 }
 
-// Children lists direct child groups under parentRef within client limits.
-func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (page GroupChildrenPage, resultErr error) {
-	c, err := g.requireClient()
-	if err != nil {
-		return GroupChildrenPage{}, err
-	}
-	if ctx == nil {
-		return GroupChildrenPage{}, apiError(ErrInvalidRequest, "context is required", nil)
-	}
-	ctx, trace := telemetry.Operation(ctx)
-	defer trace.EndOperation()
-	defer func() {
-		if page.Coverage == "" {
-			page.Coverage = CoverageUnknown
-		}
-		page.Warnings = completeRead(trace, page.Coverage, len(page.Items), resultErr, page.Warnings)
-	}()
-
-	opCtx, finish, err := c.begin(ctx)
-	if err != nil {
-		return GroupChildrenPage{}, err
-	}
-	defer finish()
-
-	if err := c.authorize(opCtx, Intent{Operation: OpListGroupChildren, Impact: ImpactRead, TargetGeneration: c.generation}); err != nil {
-		return GroupChildrenPage{}, err
-	}
-	budget := c.budget()
-	parentID, err := c.resolveGroupID(opCtx, budget, trace.ID, parentRef)
-	if err != nil {
-		return GroupChildrenPage{}, err
-	}
-	if err := c.authorize(opCtx, Intent{Operation: OpListGroupChildren, Impact: ImpactRead, TargetGeneration: c.generation, RequestedGroup: new(parentRef), ResolvedGroupID: new(parentID)}); err != nil {
-		return GroupChildrenPage{}, err
-	}
-
-	res, err := c.native.FindChildGroups(opCtx, budget, trace.ID, parentID, c.limits.MaxRows, 60)
-	if res.CleanupErr != nil {
-		page.Warnings = append(page.Warnings, Warning{Code: ErrCleanupFailed, Title: "KSC iterator cleanup could not be confirmed"})
-	}
-	if err != nil {
-		return page, upstreamError("could not list child groups", err)
-	}
-	items := make([]GroupView, 0, len(res.Rows))
-	for _, row := range res.Rows {
-		if row.ID <= 0 || row.ParentID != parentID {
-			return GroupChildrenPage{}, upstreamError("could not verify child group parent", kscapi.ErrMalformedResponse)
-		}
-		childID := row.ID
-		if err := c.authorize(opCtx, Intent{Operation: OpListGroupChildren, Impact: ImpactRead, TargetGeneration: c.generation, RequestedGroup: new(parentRef), ResolvedGroupID: &childID}); err != nil {
-			return GroupChildrenPage{}, err
-		}
-	}
-	for _, row := range res.Rows {
-		view, err := c.buildGroupView(row, &parentRef)
-		if err != nil {
-			return GroupChildrenPage{}, err
-		}
-		items = append(items, view)
-	}
-	hasMore := !res.Exhausted
-	page.Items = items
-	page.Coverage = CoverageComplete
-	if !res.Exhausted {
-		page.Coverage = CoveragePartial
-	}
-	page.HasMore = &hasMore
-	return page, nil
+// Children lists the first bounded direct-child page. Use ChildrenPage to continue.
+func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (GroupChildrenPage, error) {
+	return g.ChildrenPage(ctx, parentRef, GroupChildrenPageRequest{})
 }
 
 // Create creates a child group under input.ParentRef and rereads it to return a verified ETag.
