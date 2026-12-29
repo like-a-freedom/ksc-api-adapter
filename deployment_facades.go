@@ -189,8 +189,9 @@ func (d *Deployments) authorizeDeploymentWrite(ctx context.Context, operation Op
 		groupIDs := append(slices.Clone(assignment.includedGroupIDs), assignment.excludedGroupIDs...)
 		groupIDs = append(groupIDs, assignment.targetGroupIDs...)
 		if assignment.Kind == "group" && assignment.taskGroupID >= 0 {
-			groupIDs = append(groupIDs, int(assignment.taskGroupID))
 			seen[int(assignment.taskGroupID)] = struct{}{}
+		} else if assignment.hasTaskGroup && assignment.taskGroupID >= 0 {
+			groupIDs = append(groupIDs, int(assignment.taskGroupID))
 		}
 		for _, groupID := range groupIDs {
 			ref, err := groupRecordRefWithRoots(d.client.key, d.client.generation, groupID, assignment.rootIDs)

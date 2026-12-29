@@ -423,6 +423,9 @@ func deploymentTaskETag(value TaskDeployment) string {
 		RemovalType     *int                       `json:"removal_type"`
 		PackageETag     string                     `json:"package_etag"`
 		Assignment      DeploymentAssignment       `json:"assignment"`
+		TaskGroupID     int64                      `json:"task_group_id"`
+		HasTaskGroup    bool                       `json:"has_task_group"`
+		TargetGroupIDs  []int                      `json:"target_group_ids"`
 		TargetPlatforms []int                      `json:"target_platform_codes"`
 		Schedule        DeploymentSchedule         `json:"schedule"`
 		Reboot          DeploymentReboot           `json:"reboot"`
@@ -433,6 +436,9 @@ func deploymentTaskETag(value TaskDeployment) string {
 		RemovalProduct: value.RemovalProduct, RemovalVersion: value.RemovalVersion,
 		RemovalType: value.RemovalType, PackageETag: packageFingerprint(value.Package),
 		Installation: value.Installation, Assignment: value.Assignment,
+		TaskGroupID:     value.Assignment.taskGroupID,
+		HasTaskGroup:    value.Assignment.hasTaskGroup,
+		TargetGroupIDs:  value.Assignment.targetGroupIDs,
 		TargetPlatforms: value.Assignment.targetPlatformCodes,
 		Schedule:        value.Schedule, Reboot: value.Reboot,
 		Configuration: value.configFingerprint,

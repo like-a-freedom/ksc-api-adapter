@@ -70,6 +70,44 @@ func TestDeploymentTaskETagIgnoresLiveCounters(t *testing.T) {
 	}
 }
 
+func TestDeploymentTaskETagTracksAuthoritativeTaskGroupAndTargetGroups(t *testing.T) {
+	base := TaskDeployment{
+		Effect: "installation",
+		Status: DeploymentTaskStatus{State: "running"},
+		Assignment: DeploymentAssignment{
+			Kind:           "fixed_devices",
+			taskGroupID:    30,
+			hasTaskGroup:   true,
+			targetGroupIDs: []int{0},
+		},
+	}
+	baseETag := deploymentTaskETag(base)
+
+	movedCounter := base
+	movedCounter.Status = DeploymentTaskStatus{State: "no_active_instances"}
+	if got := deploymentTaskETag(movedCounter); got != baseETag {
+		t.Fatalf("live task counters changed ETag: got %s, want %s", got, baseETag)
+	}
+
+	movedTaskGroup := base
+	movedTaskGroup.Assignment.taskGroupID = 31
+	if got := deploymentTaskETag(movedTaskGroup); got == baseETag {
+		t.Fatalf("authoritative taskGroupID change 30 -> 31 did not change ETag: %s", got)
+	}
+
+	noTaskGroup := base
+	noTaskGroup.Assignment.hasTaskGroup = false
+	if got := deploymentTaskETag(noTaskGroup); got == baseETag {
+		t.Fatalf("hasTaskGroup change true -> false did not change ETag: %s", got)
+	}
+
+	movedTargetGroup := base
+	movedTargetGroup.Assignment.targetGroupIDs = []int{5}
+	if got := deploymentTaskETag(movedTargetGroup); got == baseETag {
+		t.Fatalf("targetGroupIDs change [0] -> [5] did not change ETag: %s", got)
+	}
+}
+
 func TestDeploymentExactTargetComparisonUsesIdentitySets(t *testing.T) {
 	selected := make([]string, 24)
 	assigned := make([]string, 500)

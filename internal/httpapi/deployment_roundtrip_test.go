@@ -1,9 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,19 +26,27 @@ const (
 )
 
 type deploymentRoundTripHTTP struct {
-	h            *Handler
-	client       *adapter.Client
-	peer         *kscapitest.Peer
-	packageRef   adapter.ResourceRef
-	deviceRef    adapter.DeviceRef
-	packageDrift atomic.Bool
+	h               *Handler
+	client          *adapter.Client
+	peer            *kscapitest.Peer
+	packageRef      adapter.ResourceRef
+	deviceRef       adapter.DeviceRef
+	packageDrift    atomic.Bool
+	taskGroupSet    atomic.Bool
+	taskGroupID     atomic.Int64
+	omitTaskGroupID atomic.Bool
 }
 
 func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTripHTTP {
 	t.Helper()
+	return newDeploymentRoundTripHTTPWithAuthorize(t, nil, ops...)
+}
+
+func newDeploymentRoundTripHTTPWithAuthorize(t *testing.T, authorize func(context.Context, adapter.Intent) error, ops ...string) *deploymentRoundTripHTTP {
+	t.Helper()
 
 	lab := &deploymentRoundTripHTTP{}
-	h, client, peer, key := administrationPeer(t, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+	override := func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
 		switch call.Method {
 		case "/api/v1.0/PackagesApi.GetPackageInfo2":
 			version := "12.2"
@@ -63,11 +77,19 @@ func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTri
 		case "/api/v1.0/Tasks.AddTask":
 			writeHTTPResponse(t, w, `{"PxgRetVal":"`+deploymentTestTaskID+`"}`)
 		case "/api/v1.0/Tasks.GetTaskGroup":
-			writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+			groupID := int64(-1)
+			if lab.taskGroupSet.Load() {
+				groupID = lab.taskGroupID.Load()
+			}
+			writeHTTPResponse(t, w, `{"PxgRetVal":`+strconv.FormatInt(groupID, 10)+`}`)
 		case "/api/v1.0/Tasks.GetTask":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
 		case "/api/v1.0/Tasks.GetTaskData":
-			writeHTTPResponse(t, w, deploymentManualTaskData)
+			if lab.omitTaskGroupID.Load() {
+				writeHTTPResponse(t, w, deploymentFixedTaskDataWithoutGroupID)
+			} else {
+				writeHTTPResponse(t, w, deploymentManualTaskData)
+			}
 		case "/api/v1.0/Tasks.GetTaskStartEvent":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
 		case "/api/v1.0/Tasks.GetTaskStatistics2":
@@ -78,9 +100,79 @@ func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTri
 			return false
 		}
 		return true
-	}, ops...)
+	}
+	var (
+		h      *Handler
+		client *adapter.Client
+		peer   *kscapitest.Peer
+		key    adapter.ReferenceKey
+		err    error
+	)
+	if authorize == nil {
+		h, client, peer, key = administrationPeer(t, override, ops...)
+	} else {
+		peer = kscapitest.NewPeer(t)
+		peer.On(http.MethodPost, func(w http.ResponseWriter, r *http.Request, call kscapitest.Call) {
+			if override(w, r, call) {
+				return
+			}
+			switch call.Method {
+			case "/api/v1.0/Session.StartSession":
+				kscapitest.WriteSession(t, w, "test-workflow")
+			case "/api/v1.0/Session.EndSession", "/api/v1.0/ChunkAccessor.Release":
+				writeHTTPResponse(t, w, `{}`)
+			case "/api/v1.0/HostGroup.GroupIdGroups":
+				writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+			case "/api/v1.0/HostGroup.GroupIdUnassigned":
+				writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
+			case "/api/v1.0/HostGroup.GetGroupInfoEx":
+				var in struct {
+					ID int `json:"nGroupId"`
+				}
+				if decodeErr := json.Unmarshal(call.Body, &in); decodeErr != nil {
+					t.Error(decodeErr)
+				}
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":{"id":%d,"parentId":-1,"name":"Group %d","KLGRP_CHLDGRP_CNT":0,"KLGRP_CHLDHST_CNT":0}}`, in.ID, in.ID))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		key, err = adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, policyErr := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+			TargetGeneration: workflowScope, AllowOperations: ops,
+			RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+		})
+		if policyErr != nil {
+			t.Fatal(policyErr)
+		}
+		client, err = adapter.NewClient(adapter.Config{
+			Endpoint:         peer.Endpoint(),
+			TargetGeneration: workflowScope,
+			ReferenceKey:     key,
+			RootCAs:          peer.CertPool(),
+			Credentials: func(context.Context) (adapter.Credentials, error) {
+				return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+			},
+			Authorize: func(ctx context.Context, intent adapter.Intent) error {
+				if authErr := policy.Authorize(ctx, intent); authErr != nil {
+					return authErr
+				}
+				return authorize(ctx, intent)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeHTTPTestClient(t, client) })
+		h, err = NewHandler(HandlerConfig{Client: client, BearerToken: bearerCanary, MaxInFlight: 4, MaxQueue: 4, Policy: policy, Logger: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	lab.h, lab.client, lab.peer = h, client, peer
-	var err error
 	lab.packageRef, err = client.EncodeIntResourceRef(adapter.RefKindPackage, 19)
 	if err != nil {
 		t.Fatalf("EncodeIntResourceRef(package): %v", err)
@@ -90,6 +182,8 @@ func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTri
 }
 
 const deploymentManualTaskData = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_GROUPID":-1,"PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
+
+const deploymentFixedTaskDataWithoutGroupID = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
 
 func deploymentRequestWithIfMatch(h http.Handler, method, path, body, ifMatch string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -284,5 +378,110 @@ func TestDeploymentRunExactTargetsHTTPCallsRunTaskOnce(t *testing.T) {
 	}
 	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 0 {
 		t.Fatalf("exact-target run unexpectedly created %d new tasks", got)
+	}
+}
+
+func TestDeploymentRunFixedTaskWithoutGroupIDRejectsStaleETagAfterGroupMove(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	lab.omitTaskGroupID.Store(true)
+	lab.taskGroupSet.Store(true)
+	lab.taskGroupID.Store(30)
+
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+
+	preview1 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview1.Code != http.StatusOK {
+		t.Fatalf("initial exact-target preview = %d: %s", preview1.Code, preview1.Body.String())
+	}
+	var previewBody1 struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview1.Body.Bytes(), &previewBody1); err != nil {
+		t.Fatalf("decode initial preview: %v", err)
+	}
+	if previewBody1.ETag == "" || !previewBody1.CanRun || !previewBody1.WouldBeAllowed {
+		t.Fatalf("initial preview = %s, want non-empty etag, can_run=true, would_be_allowed=true", preview1.Body.String())
+	}
+
+	lab.taskGroupID.Store(31)
+
+	preview2 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview2.Code != http.StatusOK {
+		t.Fatalf("fresh exact-target preview after group move = %d: %s", preview2.Code, preview2.Body.String())
+	}
+	var previewBody2 struct {
+		ETag string `json:"etag"`
+	}
+	if err := json.Unmarshal(preview2.Body.Bytes(), &previewBody2); err != nil {
+		t.Fatalf("decode second preview: %v", err)
+	}
+	if previewBody2.ETag == previewBody1.ETag {
+		t.Fatalf("preview ETag did not change after authoritative task group moved 30 -> 31: etag=%s", previewBody2.ETag)
+	}
+
+	stale := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody1.ETag)
+	if stale.Code != http.StatusPreconditionFailed {
+		t.Fatalf("run with stale ETag after authoritative task group move = %d, want 412: %s", stale.Code, stale.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("stale ETag reached Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentRunFixedTaskWithoutGroupIDEnforcesAuthoritativeTaskGroupAuthz(t *testing.T) {
+	authorize := func(_ context.Context, intent adapter.Intent) error {
+		if intent.Operation == adapter.OpRunDeploymentTask && intent.ResolvedGroupID != nil && *intent.ResolvedGroupID == 31 {
+			return errors.New("execute denied on task group 31")
+		}
+		return nil
+	}
+	lab := newDeploymentRoundTripHTTPWithAuthorize(t, authorize,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	lab.omitTaskGroupID.Store(true)
+	lab.taskGroupSet.Store(true)
+	lab.taskGroupID.Store(31)
+
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+
+	preview := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview.Code != http.StatusOK {
+		t.Fatalf("preview on task group 31 = %d: %s", preview.Code, preview.Body.String())
+	}
+	var previewBody struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+		t.Fatalf("decode preview: %v", err)
+	}
+	if previewBody.ETag == "" || !previewBody.CanRun || previewBody.WouldBeAllowed {
+		t.Fatalf("preview on denied task group 31 = %s, want non-empty etag, can_run=true, would_be_allowed=false", preview.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("preview called Tasks.RunTask %d times", got)
+	}
+
+	run := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody.ETag)
+	if run.Code != http.StatusNotFound {
+		t.Fatalf("apply with fresh ETag on denied task group 31 = %d, want 404: %s", run.Code, run.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("denied task group 31 reached Tasks.RunTask %d times", got)
 	}
 }
