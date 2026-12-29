@@ -36,6 +36,10 @@ type deploymentRoundTripHTTP struct {
 	taskGroupID        atomic.Int64
 	omitTaskGroupID    atomic.Bool
 	secondSavedPackage atomic.Bool
+	deviceGroupID      atomic.Int64
+	chunkReads         atomic.Int64
+	driftOnChunkRead   atomic.Int64
+	driftDeviceGroupID atomic.Int64
 }
 
 func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTripHTTP {
@@ -56,18 +60,24 @@ func newDeploymentRoundTripHTTPWithAuthorize(t *testing.T, authorize func(contex
 			}
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"`+version+`","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
 		case "/api/v1.0/HostGroup.GetHostInfo":
-			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"`+deploymentTestHost+`","KLHST_INSTANCEID":"`+deploymentTestInstance+`","KLVSRV_ID":0,"KLHST_WKS_GROUPID":0,"KLHST_WKS_DN":"Linux endpoint"}}`)
+			groupID := strconv.FormatInt(lab.deviceGroupID.Load(), 10)
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"`+deploymentTestHost+`","KLHST_INSTANCEID":"`+deploymentTestInstance+`","KLVSRV_ID":0,"KLHST_WKS_GROUPID":`+groupID+`,"KLHST_WKS_DN":"Linux endpoint"}}`)
 		case "/api/v1.0/HostGroup.FindHosts":
 			if !strings.Contains(string(call.Body), deploymentTestHost) {
 				t.Errorf("FindHosts did not request confirmed target: %s", call.Body)
 			}
 			writeHTTPResponse(t, w, `{"PxgRetVal":1,"strAccessor":"deployment-targets"}`)
 		case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+			readNum := lab.chunkReads.Add(1)
+			groupID := lab.deviceGroupID.Load()
+			if driftAt := lab.driftOnChunkRead.Load(); driftAt > 0 && readNum >= driftAt {
+				groupID = lab.driftDeviceGroupID.Load()
+			}
 			kscapitest.WriteChunk(t, w, []map[string]any{{
 				"KLHST_WKS_HOSTNAME": deploymentTestHost,
 				"KLHST_INSTANCEID":   deploymentTestInstance,
 				"KLVSRV_ID":          0,
-				"KLHST_WKS_GROUPID":  0,
+				"KLHST_WKS_GROUPID":  groupID,
 				"KLHST_WKS_DN":       "Linux endpoint",
 				"KLHST_WKS_OS_NAME":  "Linux",
 				"KLHST_WKS_PTYPE":    6,
@@ -545,5 +555,200 @@ func TestDeploymentRunFixedTaskWithoutGroupIDEnforcesAuthoritativeTaskGroupAuthz
 	}
 	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
 		t.Fatalf("denied task group 31 reached Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentRunRejectsStalePreviewWhenDeviceMovesGroups(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	lab.deviceGroupID.Store(0)
+
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+
+	preview1 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview1.Code != http.StatusOK {
+		t.Fatalf("initial exact-target preview = %d: %s", preview1.Code, preview1.Body.String())
+	}
+	var previewBody1 struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview1.Body.Bytes(), &previewBody1); err != nil {
+		t.Fatalf("decode initial preview: %v", err)
+	}
+	if previewBody1.ETag == "" || !previewBody1.CanRun || !previewBody1.WouldBeAllowed {
+		t.Fatalf("initial preview = %s, want non-empty etag, can_run=true, would_be_allowed=true", preview1.Body.String())
+	}
+
+	// Same device instance moves from group 0 to group 30.
+	lab.deviceGroupID.Store(30)
+
+	stale := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody1.ETag)
+	if stale.Code != http.StatusPreconditionFailed {
+		t.Fatalf("apply with stale ETag after device moved 0 -> 30 = %d, want 412: %s", stale.Code, stale.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("stale ETag reached Tasks.RunTask %d times", got)
+	}
+
+	preview2 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview2.Code != http.StatusOK {
+		t.Fatalf("fresh exact-target preview after device moved 0 -> 30 = %d: %s", preview2.Code, preview2.Body.String())
+	}
+	var previewBody2 struct {
+		ETag string `json:"etag"`
+	}
+	if err := json.Unmarshal(preview2.Body.Bytes(), &previewBody2); err != nil {
+		t.Fatalf("decode fresh preview: %v", err)
+	}
+	if previewBody2.ETag == "" || previewBody2.ETag == previewBody1.ETag {
+		t.Fatalf("fresh preview ETag = %q, want non-empty value distinct from %q", previewBody2.ETag, previewBody1.ETag)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("fresh preview reached Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentRunRejectsDeviceGroupChangeBetweenInternalReads(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	lab.deviceGroupID.Store(0)
+
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+
+	// GetItemsChunk read #1 (preview) returns group 0.
+	preview := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview.Code != http.StatusOK {
+		t.Fatalf("initial exact-target preview = %d: %s", preview.Code, preview.Body.String())
+	}
+	var previewBody struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+		t.Fatalf("decode initial preview: %v", err)
+	}
+	if previewBody.ETag == "" || !previewBody.CanRun || !previewBody.WouldBeAllowed {
+		t.Fatalf("initial preview = %s, want non-empty etag, can_run=true, would_be_allowed=true", preview.Body.String())
+	}
+	if got := lab.chunkReads.Load(); got != 1 {
+		t.Fatalf("preview performed %d GetItemsChunk reads, want 1", got)
+	}
+
+	// Read #2 (write pipeline Resolve -> PreviewTaskRun) still sees group 0 so If-Match matches.
+	// Read #3 (MutateAny -> RunTask -> readTask) sees the same device instance in group 30.
+	lab.driftDeviceGroupID.Store(30)
+	lab.driftOnChunkRead.Store(3)
+
+	apply := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody.ETag)
+	if apply.Code != http.StatusPreconditionFailed {
+		t.Fatalf("apply with group drift between internal reads = %d, want 412: %s", apply.Code, apply.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/ChunkAccessor.GetItemsChunk"); got < 3 {
+		t.Fatalf("GetItemsChunk calls = %d, want >= 3 (preview, Resolve, RunTask)", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("group drift between internal reads reached Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentRunRejectsDeviceInNewGroupWithoutExecutionRights(t *testing.T) {
+	var sawReadGroup30 atomic.Bool
+	var sawDeniedExecGroup30 atomic.Bool
+	authorize := func(_ context.Context, intent adapter.Intent) error {
+		if intent.Operation == adapter.OpGetDevice && intent.ResolvedGroupID != nil && *intent.ResolvedGroupID == 30 {
+			sawReadGroup30.Store(true)
+			return nil
+		}
+		if intent.Operation == adapter.OpRunDeploymentTask && intent.ResolvedGroupID != nil && *intent.ResolvedGroupID == 30 {
+			sawDeniedExecGroup30.Store(true)
+			return errors.New("execute denied on device group 30")
+		}
+		return nil
+	}
+	lab := newDeploymentRoundTripHTTPWithAuthorize(t, authorize,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	lab.deviceGroupID.Store(0)
+
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+
+	preview1 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview1.Code != http.StatusOK {
+		t.Fatalf("initial preview in group 0 = %d: %s", preview1.Code, preview1.Body.String())
+	}
+	var previewBody1 struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview1.Body.Bytes(), &previewBody1); err != nil {
+		t.Fatalf("decode initial preview: %v", err)
+	}
+	if previewBody1.ETag == "" || !previewBody1.CanRun || !previewBody1.WouldBeAllowed {
+		t.Fatalf("initial preview = %s, want non-empty etag, can_run=true, would_be_allowed=true", preview1.Body.String())
+	}
+
+	// Move the same device instance to group 30 (readable, execute denied).
+	lab.deviceGroupID.Store(30)
+
+	preview2 := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview2.Code != http.StatusOK {
+		t.Fatalf("fresh preview in group 30 = %d: %s", preview2.Code, preview2.Body.String())
+	}
+	var previewBody2 struct {
+		ETag           string `json:"etag"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+	}
+	if err := json.Unmarshal(preview2.Body.Bytes(), &previewBody2); err != nil {
+		t.Fatalf("decode fresh preview: %v", err)
+	}
+	if previewBody2.ETag == "" || previewBody2.ETag == previewBody1.ETag || !previewBody2.CanRun || previewBody2.WouldBeAllowed {
+		t.Fatalf("fresh preview in denied group 30 = %s, want distinct non-empty etag, can_run=true, would_be_allowed=false", preview2.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("fresh preview reached Tasks.RunTask %d times", got)
+	}
+
+	stale := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody1.ETag)
+	if stale.Code != http.StatusPreconditionFailed {
+		t.Fatalf("apply with stale ETag1 after move to group 30 = %d, want 412: %s", stale.Code, stale.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("stale ETag1 reached Tasks.RunTask %d times", got)
+	}
+
+	denied := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody2.ETag)
+	if denied.Code != http.StatusNotFound {
+		t.Fatalf("apply with fresh ETag2 in denied group 30 = %d, want 404: %s", denied.Code, denied.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("denied group 30 reached Tasks.RunTask %d times", got)
+	}
+	if !sawReadGroup30.Load() {
+		t.Fatal("expected OpGetDevice authorization check for group 30")
+	}
+	if !sawDeniedExecGroup30.Load() {
+		t.Fatal("expected OpRunDeploymentTask authorization denial for group 30")
 	}
 }
