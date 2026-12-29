@@ -10,6 +10,8 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
+const normalizedRootGroupParentID = -1
+
 func (g *Groups) requireClient() (*Client, error) {
 	if g == nil || g.client == nil {
 		return nil, configError("group operations require a configured client", nil)
@@ -39,7 +41,66 @@ func (c *Client) resolveGroupID(ctx context.Context, budget *kscapi.Budget, trac
 	return id, nil
 }
 
-func (c *Client) buildGroupView(det kscapi.GroupDetails) (GroupView, error) {
+func (c *Client) buildRootGroupView(ref GroupRef, det kscapi.GroupDetails) (GroupView, error) {
+	etag, err := GroupFingerprintETag(normalizedRootGroupParentID, det.Name)
+	if err != nil {
+		return GroupView{}, apiError(ErrInternalError, "could not compute group ETag", err)
+	}
+	return GroupView{
+		Ref:             ref,
+		Name:            det.Name,
+		ChildGroupCount: det.ChildGroupCount,
+		ChildHostCount:  det.ChildHostCount,
+		CreatedAt:       det.CreationDate,
+		UpdatedAt:       det.LastUpdate,
+		ETag:            etag.HeaderValue(),
+	}, nil
+}
+
+func (c *Client) nativeRootRole(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, groupID int) (RootRole, bool, error) {
+	managedID, err := c.native.GroupIdGroups(ctx, budget, traceID)
+	if err != nil {
+		return "", false, upstreamError("could not resolve managed group", err)
+	}
+	unassignedID, err := c.native.GroupIdUnassigned(ctx, budget, traceID)
+	if err != nil {
+		return "", false, upstreamError("could not resolve unassigned group", err)
+	}
+	if managedID == unassignedID {
+		return "", false, apiError(ErrUpstreamError, "KSC returned contradictory group roles", nil)
+	}
+	if groupID == managedID {
+		return RoleManaged, true, nil
+	}
+	if groupID == unassignedID {
+		return RoleUnassigned, true, nil
+	}
+	return "", false, nil
+}
+
+func (c *Client) groupParentRef(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, parentID int) (*GroupRef, error) {
+	if parentID < 0 {
+		return nil, nil
+	}
+	role, isRoot, err := c.nativeRootRole(ctx, budget, traceID, parentID)
+	if err != nil {
+		return nil, err
+	}
+	if isRoot {
+		ref, err := encodeGroupRootRef(c.key, c.generation, role)
+		if err != nil {
+			return nil, apiError(ErrInternalError, "could not encode parent reference", err)
+		}
+		return &ref, nil
+	}
+	ref, err := encodeGroupChildRef(c.key, c.generation, parentID)
+	if err != nil {
+		return nil, apiError(ErrInternalError, "could not encode parent reference", err)
+	}
+	return &ref, nil
+}
+
+func (c *Client) buildGroupView(det kscapi.GroupDetails, parentRef *GroupRef) (GroupView, error) {
 	etag, err := GroupFingerprintETag(det.ParentID, det.Name)
 	if err != nil {
 		return GroupView{}, apiError(ErrInternalError, "could not compute group ETag", err)
@@ -52,17 +113,16 @@ func (c *Client) buildGroupView(det kscapi.GroupDetails) (GroupView, error) {
 		UpdatedAt:       det.LastUpdate,
 		ETag:            etag.HeaderValue(),
 	}
-	ref, err := groupRecordRef(c.key, c.generation, det.ID)
+	ref, err := encodeGroupChildRef(c.key, c.generation, det.ID)
 	if err != nil {
 		return GroupView{}, apiError(ErrInternalError, "could not encode group reference", err)
 	}
 	view.Ref = ref
 	if det.ParentID >= 0 {
-		parent, err := groupRecordRef(c.key, c.generation, det.ParentID)
-		if err != nil {
-			return GroupView{}, apiError(ErrInternalError, "could not encode parent reference", err)
+		if parentRef == nil {
+			return GroupView{}, apiError(ErrUpstreamError, "could not resolve group parent", kscapi.ErrMalformedResponse)
 		}
-		view.ParentRef = &parent
+		view.ParentRef = parentRef
 	}
 	return view, nil
 }
@@ -90,6 +150,10 @@ func (g *Groups) Get(ctx context.Context, ref GroupRef) (view GroupView, resultE
 		return GroupView{}, err
 	}
 	budget := c.budget()
+	_, _, isChild, err := decodeGroupRef(c.key, c.generation, ref)
+	if err != nil {
+		return GroupView{}, err
+	}
 	groupID, err := c.resolveGroupID(opCtx, budget, trace.ID, ref)
 	if err != nil {
 		return GroupView{}, err
@@ -101,11 +165,21 @@ func (g *Groups) Get(ctx context.Context, ref GroupRef) (view GroupView, resultE
 	if err != nil {
 		return GroupView{}, upstreamError("could not read group", err)
 	}
-	view, err = c.buildGroupView(det)
+	if !isChild {
+		view, err = c.buildRootGroupView(ref, det)
+		return view, err
+	}
+	if det.ParentID < 0 {
+		return GroupView{}, upstreamError("could not read group parent", kscapi.ErrMalformedResponse)
+	}
+	parentRef, err := c.groupParentRef(opCtx, budget, trace.ID, det.ParentID)
 	if err != nil {
 		return GroupView{}, err
 	}
-	view.Ref = ref
+	view, err = c.buildGroupView(det, parentRef)
+	if err != nil {
+		return GroupView{}, err
+	}
 	return view, nil
 }
 
@@ -154,7 +228,10 @@ func (g *Groups) Children(ctx context.Context, parentRef GroupRef) (page GroupCh
 	}
 	items := make([]GroupView, 0, len(res.Rows))
 	for _, row := range res.Rows {
-		view, err := c.buildGroupView(row)
+		if row.ParentID != parentID {
+			return GroupChildrenPage{}, upstreamError("could not verify child group parent", kscapi.ErrMalformedResponse)
+		}
+		view, err := c.buildGroupView(row, &parentRef)
 		if err != nil {
 			return GroupChildrenPage{}, err
 		}
@@ -223,7 +300,7 @@ func (g *Groups) Create(ctx context.Context, input CreateGroupInput) (out WriteO
 	if det.Name != input.Name || det.ParentID != parentID {
 		return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), nil)
 	}
-	view, err := c.buildGroupView(det)
+	view, err := c.buildGroupView(det, &input.ParentRef)
 	if err != nil {
 		return uncertainCoreWrite[GroupView](OpCreateGroup, "/v1/groups/"+input.ParentRef.String(), err)
 	}
@@ -263,6 +340,13 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 	if ref.IsZero() || strings.TrimSpace(input.Name) == "" {
 		return WriteOutcome[GroupView]{}, apiError(ErrInvalidRequest, "group ref and non-empty name are required", nil)
 	}
+	_, _, isChild, err := decodeGroupRef(c.key, c.generation, ref)
+	if err != nil {
+		return WriteOutcome[GroupView]{}, err
+	}
+	if !isChild {
+		return WriteOutcome[GroupView]{}, apiError(ErrConflict, "root groups cannot be renamed", nil)
+	}
 	opCtx, finish, err := c.begin(ctx)
 	if err != nil {
 		return WriteOutcome[GroupView]{}, err
@@ -282,12 +366,19 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 	if err != nil {
 		return WriteOutcome[GroupView]{}, upstreamError("could not read group before update", err)
 	}
+	if before.ParentID < 0 {
+		return WriteOutcome[GroupView]{}, upstreamError("could not read group parent before update", kscapi.ErrMalformedResponse)
+	}
 	currentETag, err := GroupFingerprintETag(before.ParentID, before.Name)
 	if err != nil {
 		return WriteOutcome[GroupView]{}, apiError(ErrInternalError, "could not compute group ETag", err)
 	}
 	if !opts.IfMatch.IsZero() && !opts.IfMatch.Equal(currentETag) {
 		return WriteOutcome[GroupView]{}, apiError(ErrPreconditionFailed, "group state changed since last read", nil)
+	}
+	parentRef, err := c.groupParentRef(opCtx, budget, trace.ID, before.ParentID)
+	if err != nil {
+		return WriteOutcome[GroupView]{}, err
 	}
 	if err := c.native.UpdateGroup(opCtx, budget, trace.ID, groupID, input.Name); err != nil {
 		if coreWriteUncertain(err) {
@@ -302,7 +393,7 @@ func (g *Groups) Update(ctx context.Context, ref GroupRef, input UpdateGroupInpu
 	if after.Name != input.Name || after.ParentID != before.ParentID {
 		return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), nil)
 	}
-	view, err := c.buildGroupView(after)
+	view, err := c.buildGroupView(after, parentRef)
 	if err != nil {
 		return uncertainCoreWrite[GroupView](OpUpdateGroup, "/v1/groups/"+ref.String(), err)
 	}
@@ -381,6 +472,9 @@ func (g *Groups) Delete(ctx context.Context, ref GroupRef, opts WriteOptions) (o
 		before, err := c.native.GetGroupDetails(opCtx, budget, trace.ID, childID)
 		if err != nil {
 			return upstreamError("could not read group before delete", err)
+		}
+		if before.ParentID < 0 {
+			return upstreamError("could not read group parent before delete", kscapi.ErrMalformedResponse)
 		}
 		currentETag, err := GroupFingerprintETag(before.ParentID, before.Name)
 		if err != nil {

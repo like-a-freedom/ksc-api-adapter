@@ -83,6 +83,7 @@ type moveLab struct {
 	h              *Handler
 	peer           *kscapitest.Peer
 	group          string
+	unassigned     string
 	refs           []string
 	moved, changed atomic.Bool
 }
@@ -95,7 +96,7 @@ func movePeer(t *testing.T) *moveLab {
 		switch call.Method {
 		case "/api/v1.0/HostGroup.FindHosts":
 			n := strings.Count(string(call.Body), "host-")
-			if n != 24 && n != 21 {
+			if n != 24 && n != 21 && n != 2 {
 				t.Errorf("unscoped host filter count %d", n)
 			}
 			selected.Store(int32(n))
@@ -144,10 +145,40 @@ func movePeer(t *testing.T) *moveLab {
 	lab.h = h
 	lab.peer = peer
 	lab.group = roots.Items[0].Ref.String()
+	lab.unassigned = roots.Items[1].Ref.String()
 	for i := 1; i <= 24; i++ {
 		lab.refs = append(lab.refs, makeSignedTestDeviceRef(t, key, workflowScope, fmt.Sprintf("host-%02d", i), "agent").String())
 	}
 	return lab
+}
+
+func TestAdministrationPreviewMoveToUnassignedRoot(t *testing.T) {
+	lab := movePeer(t)
+	groupResponse := workflowRequest(lab.h, http.MethodGet, "/v1/groups/"+lab.unassigned, "")
+	var group struct {
+		Ref       string `json:"ref"`
+		ParentRef string `json:"parent_ref"`
+		ETag      string `json:"etag"`
+	}
+	if groupResponse.Code != http.StatusOK || json.Unmarshal(groupResponse.Body.Bytes(), &group) != nil || group.Ref != lab.unassigned || group.ParentRef != "" {
+		t.Fatalf("unassigned group GET HTTP %d: %s", groupResponse.Code, groupResponse.Body.String())
+	}
+	if _, err := adapter.ParseStrongETag(group.ETag); err != nil {
+		t.Fatalf("unassigned group ETag %q: %v", group.ETag, err)
+	}
+	input := moveDevicesBody{TargetGroupRef: lab.unassigned, DeviceRefs: lab.refs[:2]}
+	w := workflowRequest(lab.h, "POST", "/v1/devices/move/preview", jsonBody(t, input))
+	var preview struct {
+		ETag     string          `json:"etag"`
+		Affected int             `json:"affected_count"`
+		Proposed json.RawMessage `json:"proposed"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Affected != 2 || preview.ETag == "" || len(preview.Proposed) == 0 {
+		t.Fatalf("unassigned move preview HTTP %d: %s", w.Code, w.Body.String())
+	}
+	if lab.moved.Load() {
+		t.Fatal("move preview mutated KSC")
+	}
 }
 
 func TestAdministrationPreviewMove(t *testing.T) {

@@ -153,11 +153,22 @@ func (c *Client) checkMoveDestination(ctx context.Context, b *kscapi.Budget, tra
 	if expected == "" {
 		return nil
 	}
+	_, isRoot, err := c.nativeRootRole(ctx, b, traceID, id)
+	if err != nil {
+		return err
+	}
 	info, err := c.native.GetGroupDetails(ctx, b, traceID, id)
 	if err != nil {
 		return upstreamError("could not verify destination", err)
 	}
-	tag, err := GroupFingerprintETag(info.ParentID, info.Name)
+	if info.ParentID < 0 && !isRoot {
+		return upstreamError("could not verify destination parent", kscapi.ErrMalformedResponse)
+	}
+	parentID := info.ParentID
+	if isRoot {
+		parentID = normalizedRootGroupParentID
+	}
+	tag, err := GroupFingerprintETag(parentID, info.Name)
 	if err != nil {
 		return err
 	}

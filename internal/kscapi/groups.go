@@ -19,7 +19,7 @@ var ErrGroupNotEmpty = errors.New("kscapi: group is not empty")
 // GroupDetails holds the live-verified HostGroup.GetGroupInfoEx and FindGroups fields.
 type GroupDetails struct {
 	ID              int
-	ParentID        int
+	ParentID        int // -1 when KSC omits the parent field.
 	Name            string
 	CreationDate    *time.Time
 	LastUpdate      *time.Time
@@ -355,14 +355,17 @@ func decodeGroupDetails(params map[string]jsontext.Value) (GroupDetails, error) 
 		return GroupDetails{}, ErrMalformedResponse
 	}
 	parentID, err := optionalInt(params[AttrGroupParentID])
-	if err != nil || parentID == nil {
+	if err != nil {
 		return GroupDetails{}, ErrMalformedResponse
 	}
 	name, _, err := optionalString(params[AttrGroupName])
 	if err != nil || name == nil {
 		return GroupDetails{}, ErrMalformedResponse
 	}
-	det := GroupDetails{ID: *id, ParentID: *parentID, Name: *name}
+	det := GroupDetails{ID: *id, ParentID: -1, Name: *name}
+	if parentID != nil {
+		det.ParentID = *parentID
+	}
 	if det.CreationDate, _, err = optionalDateTime(params[AttrGroupCreated]); err != nil {
 		return GroupDetails{}, err
 	}
