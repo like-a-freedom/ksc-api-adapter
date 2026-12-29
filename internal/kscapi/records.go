@@ -26,6 +26,8 @@ type RecordWindow struct {
 type recordSource struct {
 	open, count, read, release string
 	handle, container, rows    string
+	// Some range methods return their actual record count in PxgRetVal.
+	rangeCount bool
 	// A GroupSyncIterator returns its total alongside the opening handle.
 	forwardCount string
 }
@@ -126,6 +128,13 @@ func (c *Client) readRecords(ctx context.Context, b *Budget, source recordSource
 			rows, e := decodeRecordArray(obj[source.rows], size)
 			if e != nil {
 				return e
+			}
+			if source.rangeCount {
+				count, present, isNull, countErr := DecodePxgInt64(m["PxgRetVal"])
+				if countErr != nil || present && (count < 0 || count != int64(len(rows))) ||
+					!present && !isNull && len(m["PxgRetVal"]) != 0 {
+					return ErrMalformedResponse
+				}
 			}
 			out.Rows = rows
 			return nil

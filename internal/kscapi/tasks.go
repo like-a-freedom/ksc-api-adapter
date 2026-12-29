@@ -173,9 +173,15 @@ type TasksIteratorFilter struct {
 type HostStatusIteratorRequest struct {
 	TaskID         string
 	FieldsToReturn []string
-	FieldsToOrder  []string
+	FieldsToOrder  []HostStatusOrderField
 	HostStateMask  int
 	Lifetime       int
+}
+
+// HostStatusOrderField orders host task result records.
+type HostStatusOrderField struct {
+	Name string
+	Asc  bool
 }
 
 // HostStatusBatch holds output from Tasks.GetNextHostStatus.
@@ -390,9 +396,18 @@ func BuildTasksResetHostStatusIteratorExRequest(req HostStatusIteratorRequest) (
 	if err != nil {
 		return nil, err
 	}
-	order := req.FieldsToOrder
-	if order == nil {
-		order = []string{}
+	order := make([]map[string]any, 0, len(req.FieldsToOrder))
+	for i, field := range req.FieldsToOrder {
+		if strings.TrimSpace(field.Name) == "" {
+			return nil, fmt.Errorf("kscapi: pFields2Order[%d].Name is required", i)
+		}
+		order = append(order, map[string]any{
+			"type": "params",
+			"value": map[string]any{
+				"Name": field.Name,
+				"Asc":  field.Asc,
+			},
+		})
 	}
 	payload["pFields2Order"] = order
 	return payload, nil

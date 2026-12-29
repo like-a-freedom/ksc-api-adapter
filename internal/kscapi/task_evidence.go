@@ -7,9 +7,9 @@ import (
 )
 
 var taskHostRecords = recordSource{
-	open: MethodTasksResetHostStatusIterator, count: MethodTasksGetHostStatusCount,
+	open: MethodTasksResetHostStatusIterEx, count: MethodTasksGetHostStatusCount,
 	read: MethodTasksGetHostStatusRange, release: MethodTasksReleaseHostStatusIter,
-	handle: "strHostIteratorId", container: "pParHostStatus", rows: AttrTaskStatuses,
+	handle: "strHostIteratorId", container: "pParHostStatus", rows: AttrTaskStatuses, rangeCount: true,
 }
 
 type HostResult struct {
@@ -24,7 +24,15 @@ func (c *Client) TaskHostResults(ctx context.Context, b *Budget, id string, mask
 	if details {
 		fields = append(fields, "state_descr")
 	}
-	input, err := BuildTasksResetHostStatusIteratorRequest(HostStatusIteratorRequest{TaskID: id, FieldsToReturn: fields, HostStateMask: mask, Lifetime: 60})
+	// The public rows have no dedicated host record ID, so use every returned
+	// field after hostname to make tied host names deterministic.
+	order := make([]HostStatusOrderField, 0, len(fields))
+	for _, field := range fields {
+		order = append(order, HostStatusOrderField{Name: field, Asc: true})
+	}
+	input, err := BuildTasksResetHostStatusIteratorExRequest(HostStatusIteratorRequest{
+		TaskID: id, FieldsToReturn: fields, FieldsToOrder: order, HostStateMask: mask, Lifetime: 60,
+	})
 	if err != nil {
 		return RecordWindow{}, err
 	}
@@ -39,7 +47,8 @@ func DecodeHostResult(row map[string]jsontext.Value) (HostResult, error) {
 		Start: r.instant("start_time"), Finish: r.instant("finish_time"),
 	}
 	event, err := eventOptInt64(row["src_event_id"])
-	if err != nil || r.err != nil || data.Host == "" && data.Name == "" || data.State == nil || data.Attempts != nil && *data.Attempts < 0 {
+	if err != nil || r.err != nil || data.Host == "" && data.Name == "" || data.State == nil ||
+		data.Attempts != nil && *data.Attempts < 0 || data.Percent != nil && (*data.Percent < 0 || *data.Percent > 100) {
 		return HostResult{}, ErrMalformedResponse
 	}
 	data.EventID = event

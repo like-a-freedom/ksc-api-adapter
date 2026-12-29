@@ -18,11 +18,18 @@ func TestTaskHostResultsCarriesMaskRangeAndOptionalEvidence(t *testing.T) {
 	var released string
 	c, peer := routesClient(t, map[string]ktest.HandlerFunc{
 		"Session.StartSession": sessionStartHandler(t, "task-session"),
-		"Tasks.ResetHostIteratorForTaskStatus": func(w http.ResponseWriter, _ *http.Request, call ktest.Call) {
+		"Tasks.ResetHostIteratorForTaskStatusEx": func(w http.ResponseWriter, _ *http.Request, call ktest.Call) {
 			var request struct {
 				TaskID string   `json:"strTask"`
 				Mask   int      `json:"nHostStateMask"`
 				Fields []string `json:"pFields2Return"`
+				Order  []struct {
+					Type  string `json:"type"`
+					Value struct {
+						Name string `json:"Name"`
+						Asc  bool   `json:"Asc"`
+					} `json:"value"`
+				} `json:"pFields2Order"`
 			}
 			if err := json.Unmarshal(call.Body, &request); err != nil {
 				t.Errorf("decode host iterator request: %v", err)
@@ -31,6 +38,15 @@ func TestTaskHostResultsCarriesMaskRangeAndOptionalEvidence(t *testing.T) {
 				t.Errorf("task id = %q, want task-public", request.TaskID)
 			}
 			gotMask = request.Mask
+			if len(request.Order) != len(request.Fields) || len(request.Order) == 0 ||
+				request.Order[0].Type != "params" || request.Order[0].Value.Name != "hostname" || !request.Order[0].Value.Asc {
+				t.Errorf("host status order = %#v, want every returned field sorted ascending from hostname", request.Order)
+			}
+			for i, field := range request.Fields {
+				if i < len(request.Order) && request.Order[i].Value.Name != field {
+					t.Errorf("order field %d = %q, want %q", i, request.Order[i].Value.Name, field)
+				}
+			}
 			for _, field := range request.Fields {
 				if field == "state_descr" {
 					detailsRequested = true
@@ -50,7 +66,7 @@ func TestTaskHostResultsCarriesMaskRangeAndOptionalEvidence(t *testing.T) {
 				t.Errorf("decode host status range request: %v", err)
 			}
 			gotStart, gotEnd = request.Start, request.End
-			recordsWorkflowWrite(t, w, `{"pParHostStatus":{"statuses":[{"type":"params","value":{"hostname":"client-1","hostdn":"Client One","state_code":0,"src_event_id":0}},{"type":"params","value":{"hostname":"client-2","state_code":1}},{"type":"params","value":{"hostname":"client-3","state_code":2}}]}}`)
+			recordsWorkflowWrite(t, w, `{"PxgRetVal":3,"pParHostStatus":{"statuses":[{"type":"params","value":{"hostname":"client-1","hostdn":"Client One A","domain_name":"a","state_code":0,"src_event_id":0}},{"type":"params","value":{"hostname":"client-1","hostdn":"Client One B","domain_name":"b","state_code":1}},{"type":"params","value":{"hostname":"client-2","hostdn":"Client Two","state_code":2}}]}}`)
 		},
 		"Tasks.ReleaseHostStatusIterator": func(w http.ResponseWriter, _ *http.Request, call ktest.Call) {
 			var request map[string]string
@@ -86,8 +102,12 @@ func TestTaskHostResultsCarriesMaskRangeAndOptionalEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeHostResult: %v", err)
 	}
-	if host.Host != "client-1" || host.Name != "Client One" || host.State == nil || *host.State != 0 {
+	if host.Host != "client-1" || host.Name != "Client One A" || host.State == nil || *host.State != 0 {
 		t.Errorf("decoded host = %+v, want state zero and the requested host", host)
+	}
+	secondHost, err := DecodeHostResult(window.Rows[1])
+	if err != nil || secondHost.Host != host.Host || secondHost.Name != "Client One B" {
+		t.Errorf("duplicate-host page rows = (%+v, %+v), %v", host, secondHost, err)
 	}
 	if host.EventID == nil || *host.EventID != 0 {
 		t.Errorf("zero event id = %v, want a present zero", host.EventID)
@@ -104,6 +124,8 @@ func TestTaskHostResultsRejectsMalformedEvidenceRows(t *testing.T) {
 	}{
 		{name: "missing required state", row: `{"hostname":"client-1"}`},
 		{name: "negative attempts", row: `{"hostname":"client-1","state_code":1,"try_count":-1}`},
+		{name: "negative completion percent", row: `{"hostname":"client-1","state_code":1,"completed_percent":-1}`},
+		{name: "completion percent above one hundred", row: `{"hostname":"client-1","state_code":1,"completed_percent":157}`},
 		{name: "malformed event id", row: `{"hostname":"client-1","state_code":1,"src_event_id":"unknown"}`},
 		{name: "no host identity", row: `{"state_code":1}`},
 	} {
@@ -122,6 +144,92 @@ func TestTaskHostResultsRejectsMalformedEvidenceRows(t *testing.T) {
 	}
 	if got.State == nil || *got.State != 0 || got.Attempts == nil || *got.Attempts != 0 || got.EventID != nil {
 		t.Errorf("zero and omitted values decoded as %+v", got)
+	}
+	if got.Percent != nil {
+		t.Errorf("omitted completion percent = %d, want nil", *got.Percent)
+	}
+	zeroPercent := taskEvidenceDecodeRow(t, `{"hostname":"client-1","state_code":0,"completed_percent":0}`)
+	withZeroPercent, err := DecodeHostResult(zeroPercent)
+	if err != nil || withZeroPercent.Percent == nil || *withZeroPercent.Percent != 0 {
+		t.Errorf("present zero completion percent = %+v, %v; want a present zero", withZeroPercent.Percent, err)
+	}
+}
+
+func TestTaskHostResultsValidatesPresentNativeRangeCount(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want error
+	}{
+		{name: "matching", body: `{"PxgRetVal":1,"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`},
+		{name: "missing remains optional", body: `{"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`},
+		{name: "null remains absent", body: `{"PxgRetVal":null,"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`},
+		{name: "negative", body: `{"PxgRetVal":-2,"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`, want: ErrMalformedResponse},
+		{name: "zero conflicts with row", body: `{"PxgRetVal":0,"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`, want: ErrMalformedResponse},
+		{name: "count conflicts with rows", body: `{"PxgRetVal":2,"pParHostStatus":{"statuses":[{"hostname":"client-1","state_code":1}]}}`, want: ErrMalformedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := routesClient(t, map[string]ktest.HandlerFunc{
+				"Session.StartSession": sessionStartHandler(t, "range-count-session"),
+				"Tasks.ResetHostIteratorForTaskStatusEx": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+					recordsWorkflowWrite(t, w, `{"strHostIteratorId":"range-count-iter"}`)
+				},
+				"Tasks.GetHostStatusRecordsCount": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+					recordsWorkflowWrite(t, w, `{"PxgRetVal":1}`)
+				},
+				"Tasks.GetHostStatusRecordRange": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+					recordsWorkflowWrite(t, w, tc.body)
+				},
+				"Tasks.ReleaseHostStatusIterator": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+					recordsWorkflowWrite(t, w, `{}`)
+				},
+			}, nil)
+			defer closeTransport(t, c)
+
+			window, err := c.TaskHostResults(context.Background(), newBudget(), "task-public", 0x7f, 0, 1, false)
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("TaskHostResults error = %v, want %v", err, tc.want)
+				}
+				return
+			}
+			if err != nil || len(window.Rows) != 1 {
+				t.Fatalf("TaskHostResults = %d rows, %v; want one row", len(window.Rows), err)
+			}
+		})
+	}
+}
+
+func TestBuildTasksResetHostStatusIteratorExEncodesStableOrder(t *testing.T) {
+	request, err := BuildTasksResetHostStatusIteratorExRequest(HostStatusIteratorRequest{
+		TaskID: "task-public", Lifetime: 60,
+		FieldsToReturn: []string{"hostname", "domain_name", "state_code"},
+		FieldsToOrder: []HostStatusOrderField{
+			{Name: "hostname", Asc: true},
+			{Name: "domain_name", Asc: true},
+			{Name: "state_code", Asc: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildTasksResetHostStatusIteratorExRequest: %v", err)
+	}
+	order, ok := request["pFields2Order"].([]map[string]any)
+	if !ok || len(order) != 3 {
+		t.Fatalf("pFields2Order = %#v, want three typed entries", request["pFields2Order"])
+	}
+	for i, name := range []string{"hostname", "domain_name", "state_code"} {
+		if order[i]["type"] != "params" {
+			t.Errorf("order[%d].type = %#v, want params", i, order[i]["type"])
+		}
+		value, ok := order[i]["value"].(map[string]any)
+		if !ok || value["Name"] != name || value["Asc"] != true {
+			t.Errorf("order[%d].value = %#v, want ascending %q", i, order[i]["value"], name)
+		}
+	}
+	if _, err := BuildTasksResetHostStatusIteratorExRequest(HostStatusIteratorRequest{
+		TaskID: "task-public", Lifetime: 60, FieldsToOrder: []HostStatusOrderField{{Name: " "}},
+	}); err == nil {
+		t.Fatal("expected empty ordering field to fail")
 	}
 }
 
