@@ -8508,6 +8508,7 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
+        "cert_pool.metadata",
         "cert_pool_ctrl.get_certificate_info"
       ],
       "domain": "server-specialist"

@@ -34,7 +34,7 @@ func (h *Handler) serveMobileSafeBrowserGet(w *responseWriter, r *http.Request, 
 }
 
 func (h *Handler) serveCertPoolCtrlGetCertificateInfoGeneric(w *responseWriter, r *http.Request, requestID string) {
-	h.serveGenericRead(w, r, requestID, func(ctx context.Context, params map[string]any) (any, error) {
+	h.serveCertificateRead(w, r, requestID, func(ctx context.Context, params map[string]any) (any, error) {
 		return h.client.Mobile().CertPoolCtrlGetCertificateInfoGeneric(ctx, params)
 	})
 }
@@ -57,7 +57,7 @@ func (h *Handler) serveCertPoolCtrlSetCertificateGeneric(w *responseWriter, r *h
 }
 
 func (h *Handler) serveCertPoolCtrl2GetCertificateInfoDetailsGeneric(w *responseWriter, r *http.Request, requestID string) {
-	h.serveGenericRead(w, r, requestID, func(ctx context.Context, params map[string]any) (any, error) {
+	h.serveCertificateRead(w, r, requestID, func(ctx context.Context, params map[string]any) (any, error) {
 		return h.client.Mobile().CertPoolCtrl2GetCertificateInfoDetailsGeneric(ctx, params)
 	})
 }

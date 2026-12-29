@@ -26,3 +26,20 @@ func (c *Client) CertPoolCtrl2GetCertificateInfoDetails(ctx context.Context, bud
 	})
 	return out, err
 }
+
+// PoolCertificate reads only the public leaf certificate for one pool function.
+func (c *Client) PoolCertificate(ctx context.Context, b *Budget, server, fn int32) ([]byte, error) {
+	raw, err := c.CertPoolCtrlGetCertificateInfo(ctx, b, map[string]any{"nFunction": fn, "nVServerId": server})
+	if err != nil {
+		return nil, err
+	}
+	attrs, err := serverUnwrapParams(raw)
+	if err != nil {
+		return nil, err
+	}
+	value := attrs["CPublic"]
+	if len(value) == 0 || value.Kind() == 'n' {
+		return nil, nil
+	}
+	return deliveryDecodeBinary(value)
+}

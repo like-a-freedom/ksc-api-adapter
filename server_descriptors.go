@@ -135,6 +135,7 @@ const (
 	OpAdfsSsoGetAdfsEnabled                                 Operation = "adfs_sso.get_adfs_enabled"
 	OpAdfsSsoCreateNonceAndStateForUserSession              Operation = "adfs_sso.create_nonce_and_state_for_user_session"
 	OpAdmServerSettingsChangeSharedFolder                   Operation = "adm_server_settings.change_shared_folder"
+	OpCertificateMetadata                                   Operation = "cert_pool.metadata"
 	OpCertPoolCtrlGetCertificateInfo                        Operation = "cert_pool_ctrl.get_certificate_info"
 	OpCertPoolCtrlSetCertificate                            Operation = "cert_pool_ctrl.set_certificate"
 	OpCertPoolCtrl2GetCertificateInfoDetails                Operation = "cert_pool_ctrl2.get_certificate_info_details"
@@ -307,6 +308,7 @@ func ServerClosureDescriptors() []OperationDescriptor {
 		readDesc(OpAdfsSsoGetAdfsEnabled, "getAdfsEnabled", "AdfsSso.GetAdfsEnabled"),
 		updateDesc(OpAdfsSsoCreateNonceAndStateForUserSession, "createAdfsNonceAndState", BlastRadiusServer, "AdfsSso.CreateNonceAndStateForUserSession"),
 		updateDesc(OpAdmServerSettingsChangeSharedFolder, "changeSharedFolder", BlastRadiusServer, "AdmServerSettings.ChangeSharedFolder"),
+		readDesc(OpCertificateMetadata, "getCertificateMetadata", "CertPoolCtrl.GetCertificateInfo"),
 		readDesc(OpCertPoolCtrlGetCertificateInfo, "getCertPoolCertificateInfo", "CertPoolCtrl.GetCertificateInfo"),
 		execDesc(OpCertPoolCtrlSetCertificate, "setCertificate", DurationBounded, "CertPoolCtrl.SetCertificate"),
 		readDesc(OpCertPoolCtrl2GetCertificateInfoDetails, "getCertificateInfoDetails", "CertPoolCtrl2.GetCertificateInfoDetails"),

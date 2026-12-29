@@ -75,6 +75,11 @@ for key in operations:
         check(set(params) == {"name", "use", "include"} and len(op["parameters"]) == 3, "discovery parameters")
         check(params["name"] == {"type": "string", "minLength": 1, "maxLength": 64}, "name bounds")
         check(set(params["use"]["enum"]) == {"select", "filter", "sort"}, "field uses")
+    elif path.startswith("/v1/server/cert-pool/") and method == "GET":
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"nFunction", "nVServerId"} and params["nFunction"]["required"]
+              and params["nFunction"]["schema"]["enum"] == [1, 2, 3, 4, 5]
+              and params["nVServerId"]["schema"]["default"] == -1, "certificate selectors")
     elif path in ("/v1/queries/ids", "/v1/queries/by-type"):
         param, = op["parameters"]
         check(param["in"] == "query" and param["name"] == "type" and param["required"]

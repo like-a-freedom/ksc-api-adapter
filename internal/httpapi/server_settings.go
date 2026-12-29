@@ -646,6 +646,7 @@ func serverRoutes() []route {
 		{method: http.MethodGet, path: "/v1/server/sso/adfs/get_adfs_enabled", operationID: "getAdfsEnabled", acceptsQuery: true, serve: (*Handler).serveAdfsSsoGetAdfsEnabledGeneric},
 		{method: http.MethodPost, path: "/v1/server/sso/adfs/create_nonce_and_state_for_user_session", operationID: "createAdfsNonceAndState", serve: (*Handler).serveAdfsSsoCreateNonceAndStateForUserSessionGeneric},
 		{method: http.MethodPost, path: "/v1/server/change_shared_folder", operationID: "changeSharedFolder", serve: (*Handler).serveAdmServerSettingsChangeSharedFolderGeneric},
+		{method: http.MethodGet, path: "/v1/server/cert-pool/metadata", operationID: "getCertificateMetadata", acceptsQuery: true, serve: (*Handler).serveCertificateMetadata},
 		{method: http.MethodGet, path: "/v1/server/cert-pool/get_certificate_info", operationID: "getCertPoolCertificateInfo", acceptsQuery: true, serve: (*Handler).serveCertPoolCtrlGetCertificateInfoGeneric},
 		{method: http.MethodPost, path: "/v1/server/cert-pool/set_certificate", operationID: "setCertificate", serve: (*Handler).serveCertPoolCtrlSetCertificateGeneric},
 		{method: http.MethodGet, path: "/v1/server/cert-pool/details/get_certificate_info_details", operationID: "getCertificateInfoDetails", acceptsQuery: true, serve: (*Handler).serveCertPoolCtrl2GetCertificateInfoDetailsGeneric},

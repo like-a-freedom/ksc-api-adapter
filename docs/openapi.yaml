@@ -16088,6 +16088,16 @@ paths:
     get:
       operationId: getCertPoolCertificateInfo
       summary: getCertificateInfo
+      parameters:
+        - name: nFunction
+          in: query
+          required: true
+          description: Certificate pool function.
+          schema: {type: integer, enum: [1, 2, 3, 4, 5]}
+        - name: nVServerId
+          in: query
+          description: Current server (-1), primary server (0), or a virtual server ID.
+          schema: {type: integer, minimum: -1, maximum: 2147483647, default: -1}
       responses:
         '200':
           description: getCertificateInfo
@@ -16145,6 +16155,16 @@ paths:
     get:
       operationId: getCertificateInfoDetails
       summary: getCertificateInfoDetails
+      parameters:
+        - name: nFunction
+          in: query
+          required: true
+          description: Certificate pool function.
+          schema: {type: integer, enum: [1, 2, 3, 4, 5]}
+        - name: nVServerId
+          in: query
+          description: Current server (-1), primary server (0), or a virtual server ID.
+          schema: {type: integer, minimum: -1, maximum: 2147483647, default: -1}
       responses:
         '200':
           description: getCertificateInfoDetails
@@ -22391,6 +22411,41 @@ paths:
         '413': {$ref: '#/components/responses/Failure'}
         '415': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
+  /v1/server/cert-pool/metadata:
+    get:
+      operationId: getCertificateMetadata
+      summary: Read certificate issuer and validity without certificate material
+      parameters:
+        - name: nFunction
+          in: query
+          required: true
+          description: Certificate pool function.
+          schema: {type: integer, enum: [1, 2, 3, 4, 5]}
+        - name: nVServerId
+          in: query
+          description: Current server (-1), primary server (0), or a virtual server ID.
+          schema: {type: integer, minimum: -1, maximum: 2147483647, default: -1}
+      description: Unknown means that no public certificate was available for this read.
+      responses:
+        '200':
+          description: Read certificate issuer and validity without certificate material
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CertificateMetadata'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     OperatorToken:
@@ -22464,6 +22519,19 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    CertificateMetadata:
+      type: object
+      additionalProperties: false
+      required: [function, virtual_server_id, state]
+      properties:
+        function: {type: integer, enum: [1, 2, 3, 4, 5]}
+        virtual_server_id: {type: integer, minimum: -1, maximum: 2147483647}
+        state: {type: string, enum: [observed, unknown]}
+        issuer: {type: string}
+        not_before: {type: string, format: date-time}
+        not_after: {type: string, format: date-time}
+      examples:
+        - {function: 2, virtual_server_id: -1, state: unknown}
     TaskRef:
       type: string
       pattern: '^tsk_1_[A-Za-z0-9_-]+$'

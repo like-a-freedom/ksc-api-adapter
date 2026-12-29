@@ -14,3 +14,9 @@ Use the configured operator token over verified HTTPS. Every path below is relat
 | `POST tasks/resolve` with a known `prts_task_id` | Use the returned `ref` for the group task. A storage ID is not a universal lookup key |
 
 A list can omit a reference if KSC supplied no usable identifier. Use the complete `ref` as returned, including its type prefix. A numeric ID cannot replace it. On a 404, refresh the list with the same operator. The object may have changed or become inaccessible. Never infer absence from a denial.
+
+## Read certificate dates
+
+Use `GET server/cert-pool/metadata?nFunction=4` for the issuer and UTC validity period. An observed certificate describes one pool function. The dates do not establish trust or identify the certificate a remote peer currently serves. If KSC returns no certificate, the state is `unknown`. Malformed public material results in a sanitized upstream error.
+
+The [KSC pool functions](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00487.html) cover iOS MDM profile signing (1), standalone package signing (2), WAT JWS encryption (3), WAT JWS signing (4) and SMTP authorization (5). Optional `nVServerId` selects the current server (-1 by default), the primary (0), or a permitted virtual server. The same numeric query parameters work on `get_certificate_info` and `details/get_certificate_info_details` under `server/cert-pool/`. Do not send a request body with query parameters.
