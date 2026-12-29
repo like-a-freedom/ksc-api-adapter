@@ -1,0 +1,288 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	adapter "github.com/like-a-freedom/ksc-api-adapter"
+	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapitest"
+)
+
+const (
+	deploymentTestHost     = "confirmed-linux-01"
+	deploymentTestInstance = "agent-installation-01"
+	deploymentTestTaskID   = "manual-installation-42"
+	deploymentTestName     = "Install Linux endpoint"
+)
+
+type deploymentRoundTripHTTP struct {
+	h            *Handler
+	client       *adapter.Client
+	peer         *kscapitest.Peer
+	packageRef   adapter.ResourceRef
+	deviceRef    adapter.DeviceRef
+	packageDrift atomic.Bool
+}
+
+func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTripHTTP {
+	t.Helper()
+
+	lab := &deploymentRoundTripHTTP{}
+	h, client, peer, key := administrationPeer(t, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+		switch call.Method {
+		case "/api/v1.0/PackagesApi.GetPackageInfo2":
+			version := "12.2"
+			if lab.packageDrift.Load() {
+				version = "12.3"
+			}
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"`+version+`","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+		case "/api/v1.0/HostGroup.GetHostInfo":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"`+deploymentTestHost+`","KLHST_INSTANCEID":"`+deploymentTestInstance+`","KLVSRV_ID":0,"KLHST_WKS_GROUPID":0,"KLHST_WKS_DN":"Linux endpoint"}}`)
+		case "/api/v1.0/HostGroup.FindHosts":
+			if !strings.Contains(string(call.Body), deploymentTestHost) {
+				t.Errorf("FindHosts did not request confirmed target: %s", call.Body)
+			}
+			writeHTTPResponse(t, w, `{"PxgRetVal":1,"strAccessor":"deployment-targets"}`)
+		case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+			kscapitest.WriteChunk(t, w, []map[string]any{{
+				"KLHST_WKS_HOSTNAME": deploymentTestHost,
+				"KLHST_INSTANCEID":   deploymentTestInstance,
+				"KLVSRV_ID":          0,
+				"KLHST_WKS_GROUPID":  0,
+				"KLHST_WKS_DN":       "Linux endpoint",
+				"KLHST_WKS_OS_NAME":  "Linux",
+				"KLHST_WKS_PTYPE":    6,
+				"KLHST_WKS_STATUS":   4,
+			}})
+		case "/api/v1.0/ChunkAccessor.Release":
+			writeHTTPResponse(t, w, `{}`)
+		case "/api/v1.0/Tasks.AddTask":
+			writeHTTPResponse(t, w, `{"PxgRetVal":"`+deploymentTestTaskID+`"}`)
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+		case "/api/v1.0/Tasks.GetTask":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
+		case "/api/v1.0/Tasks.GetTaskData":
+			writeHTTPResponse(t, w, deploymentManualTaskData)
+		case "/api/v1.0/Tasks.GetTaskStartEvent":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
+		case "/api/v1.0/Tasks.GetTaskStatistics2":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+		case "/api/v1.0/Tasks.RunTask":
+			writeHTTPResponse(t, w, `{}`)
+		default:
+			return false
+		}
+		return true
+	}, ops...)
+	lab.h, lab.client, lab.peer = h, client, peer
+	var err error
+	lab.packageRef, err = client.EncodeIntResourceRef(adapter.RefKindPackage, 19)
+	if err != nil {
+		t.Fatalf("EncodeIntResourceRef(package): %v", err)
+	}
+	lab.deviceRef = makeSignedTestDeviceRef(t, key, workflowScope, deploymentTestHost, deploymentTestInstance)
+	return lab
+}
+
+const deploymentManualTaskData = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_GROUPID":-1,"PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
+
+func deploymentRequestWithIfMatch(h http.Handler, method, path, body, ifMatch string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+bearerCanary)
+	req.Header.Set("Content-Type", "application/json")
+	if ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func (lab *deploymentRoundTripHTTP) input() adapter.ManualInstallationInput {
+	return adapter.ManualInstallationInput{PackageRef: lab.packageRef, Name: deploymentTestName, TargetRefs: []adapter.DeviceRef{lab.deviceRef}}
+}
+
+func TestDeploymentManualInstallationHTTPRoundTripCreatesOnceAndStaysManual(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+	)
+	body := jsonBody(t, lab.input())
+
+	preview := workflowRequest(lab.h, http.MethodPost, "/v1/deployments/install/preview", body)
+	if preview.Code != http.StatusOK {
+		t.Fatalf("manual installation preview = %d: %s", preview.Code, preview.Body.String())
+	}
+	var previewBody struct {
+		ETag           string `json:"etag"`
+		CanCreate      bool   `json:"can_create"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+		BlockingReason string `json:"blocking_reason"`
+		Package        struct {
+			Platform       string `json:"platform"`
+			Product        string `json:"product"`
+			ProductVersion string `json:"product_version"`
+		} `json:"package"`
+		Targets []struct {
+			Ref            string `json:"ref"`
+			Platform       string `json:"platform"`
+			AgentInstalled *bool  `json:"agent_installed"`
+		} `json:"targets"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+		t.Fatalf("decode manual installation preview: %v", err)
+	}
+	if previewBody.ETag == "" || !previewBody.CanCreate || !previewBody.WouldBeAllowed || previewBody.BlockingReason != "" {
+		t.Fatalf("compatible package and confirmed PC did not produce an allowed plan: %s", preview.Body.String())
+	}
+	if previewBody.Package.Platform != "linux" || previewBody.Package.Product == "" || previewBody.Package.ProductVersion != "12.2" || len(previewBody.Targets) != 1 {
+		t.Fatalf("preview lost package or target identity: %s", preview.Body.String())
+	}
+	if previewBody.Targets[0].Ref != lab.deviceRef.String() || previewBody.Targets[0].Platform != "linux" || previewBody.Targets[0].AgentInstalled == nil || !*previewBody.Targets[0].AgentInstalled {
+		t.Fatalf("preview did not confirm the exact Linux target and installed agent: %s", preview.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 0 {
+		t.Fatalf("preview called Tasks.AddTask %d times", got)
+	}
+
+	createCallStart := len(lab.peer.Calls())
+	created := deploymentRequestWithIfMatch(lab.h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+	if created.Code != http.StatusCreated {
+		createCalls := lab.peer.Calls()[createCallStart:]
+		t.Fatalf("manual installation with preview If-Match = %d after %d KSC calls (%d AddTask, %d FindHosts, %d GetItemsChunk): %s", created.Code, len(createCalls), countHTTPCalls(createCalls, "/api/v1.0/Tasks.AddTask"), countHTTPCalls(createCalls, "/api/v1.0/HostGroup.FindHosts"), countHTTPCalls(createCalls, "/api/v1.0/ChunkAccessor.GetItemsChunk"), created.Body.String())
+	}
+	var createdBody struct {
+		Ref      string `json:"ref"`
+		State    string `json:"state"`
+		Schedule string `json:"schedule"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &createdBody); err != nil {
+		t.Fatalf("decode manual installation response: %v", err)
+	}
+	if createdBody.Ref == "" || createdBody.State != "created_not_started" || createdBody.Schedule != "manual" {
+		t.Fatalf("creation response did not confirm a manual non-started task: %s", created.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
+		t.Fatalf("Tasks.AddTask calls = %d, want exactly one", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("manual installation automatically called Tasks.RunTask %d times", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.SetTaskStartEvent"); got != 0 {
+		t.Fatalf("manual installation configured an automatic start event %d times", got)
+	}
+
+	var taskRef adapter.ResourceRef
+	taskRef, err := adapter.ParseResourceRef(createdBody.Ref)
+	if err != nil {
+		t.Fatalf("parse created task ref: %v", err)
+	}
+	reread := workflowRequest(lab.h, http.MethodGet, "/v1/tasks/"+taskRef.String()+"/deployment", "")
+	if reread.Code != http.StatusOK {
+		t.Fatalf("created task deployment reread = %d: %s", reread.Code, reread.Body.String())
+	}
+	var rereadBody struct {
+		Name     string `json:"name"`
+		Effect   string `json:"effect"`
+		Schedule struct {
+			Mode      string `json:"mode"`
+			EventMode string `json:"event_mode"`
+		} `json:"schedule"`
+		Assignment struct {
+			Kind         string `json:"kind"`
+			Verified     *int   `json:"verified_count"`
+			IdentityGood bool   `json:"identity_verified"`
+		} `json:"assignment"`
+	}
+	if err := json.Unmarshal(reread.Body.Bytes(), &rereadBody); err != nil {
+		t.Fatalf("decode reread deployment: %v", err)
+	}
+	if rereadBody.Name != deploymentTestName || rereadBody.Effect != "installation" || rereadBody.Schedule.Mode != "manual" || rereadBody.Schedule.EventMode != "none" {
+		t.Fatalf("created task reread did not preserve manual install settings: %s", reread.Body.String())
+	}
+	if rereadBody.Assignment.Kind != "fixed_devices" || rereadBody.Assignment.Verified == nil || *rereadBody.Assignment.Verified != 1 || !rereadBody.Assignment.IdentityGood {
+		t.Fatalf("created task reread did not verify the single fixed target: %s", reread.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("manual task reread called Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentManualInstallationRejectsStaleIfMatchWithoutWriting(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+	)
+	body := jsonBody(t, lab.input())
+	preview := workflowRequest(lab.h, http.MethodPost, "/v1/deployments/install/preview", body)
+	if preview.Code != http.StatusOK {
+		t.Fatalf("manual installation preview = %d: %s", preview.Code, preview.Body.String())
+	}
+	var previewBody struct {
+		ETag string `json:"etag"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil || previewBody.ETag == "" {
+		t.Fatalf("decode preview ETag: body=%s err=%v", preview.Body.String(), err)
+	}
+
+	lab.packageDrift.Store(true)
+	stale := deploymentRequestWithIfMatch(lab.h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+	if stale.Code != http.StatusPreconditionFailed {
+		t.Fatalf("manual installation after package drift = %d, want 412: %s", stale.Code, stale.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 0 {
+		t.Fatalf("stale If-Match reached Tasks.AddTask %d times", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("stale If-Match reached Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentRunExactTargetsHTTPCallsRunTaskOnce(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get",
+	)
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	path := "/v1/tasks/" + taskRef.String() + "/deployment/run"
+	body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: []adapter.DeviceRef{lab.deviceRef}})
+	previewCallStart := len(lab.peer.Calls())
+	preview := workflowRequest(lab.h, http.MethodPost, path+"/preview", body)
+	if preview.Code != http.StatusOK {
+		previewCalls := lab.peer.Calls()[previewCallStart:]
+		t.Fatalf("exact-target run preview = %d after %d KSC calls (%d FindHosts, %d GetItemsChunk): %s", preview.Code, len(previewCalls), countHTTPCalls(previewCalls, "/api/v1.0/HostGroup.FindHosts"), countHTTPCalls(previewCalls, "/api/v1.0/ChunkAccessor.GetItemsChunk"), preview.Body.String())
+	}
+	var previewBody struct {
+		ETag           string `json:"etag"`
+		AssignmentMode string `json:"assignment_mode"`
+		SelectedCount  int    `json:"selected_count"`
+		CanRun         bool   `json:"can_run"`
+		WouldBeAllowed bool   `json:"would_be_allowed"`
+		BlockingReason string `json:"blocking_reason"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+		t.Fatalf("decode exact-target run preview: %v", err)
+	}
+	if previewBody.ETag == "" || previewBody.AssignmentMode != "exact_targets" || previewBody.SelectedCount != 1 || !previewBody.CanRun || !previewBody.WouldBeAllowed || previewBody.BlockingReason != "" {
+		t.Fatalf("exact target was not confirmed runnable and allowed: %s", preview.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("exact-target preview called Tasks.RunTask %d times", got)
+	}
+
+	run := deploymentRequestWithIfMatch(lab.h, http.MethodPost, path, body, previewBody.ETag)
+	if run.Code != http.StatusAccepted {
+		t.Fatalf("exact-target run with preview If-Match = %d: %s", run.Code, run.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 1 {
+		t.Fatalf("exact-target Tasks.RunTask calls = %d, want exactly one", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 0 {
+		t.Fatalf("exact-target run unexpectedly created %d new tasks", got)
+	}
+}
