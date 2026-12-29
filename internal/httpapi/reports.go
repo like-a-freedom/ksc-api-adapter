@@ -512,3 +512,16 @@ type chartBody struct {
 type statsParamsBody struct {
 	Params map[string]any `json:"params"`
 }
+
+// singleQueryInt keeps the configured default only when the query is absent.
+func singleQueryInt(r *http.Request, name string, defaultValue int) (int, bool) {
+	q := r.URL.Query()
+	if len(q) == 0 {
+		return defaultValue, true
+	}
+	if len(q) != 1 || len(q[name]) != 1 || q.Get(name) == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(q.Get(name), 10, 32)
+	return int(n), err == nil
+}

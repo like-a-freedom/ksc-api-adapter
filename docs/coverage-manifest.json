@@ -12,8 +12,8 @@
   "effective_excluded_methods": 129,
   "effective_internal_methods": 69,
   "summary_by_mapping_status": {
-    "descriptor": 698,
-    "internal_helper": 72,
+    "descriptor": 700,
+    "internal_helper": 70,
     "excluded": 129,
     "gap": 0
   },
@@ -6865,7 +6865,8 @@
       "mapping_status": "descriptor",
       "kscapi_present": true,
       "descriptor_ids": [
-        "license_keys.enum_keys"
+        "license_keys.enum_keys",
+        "licenses.search"
       ],
       "domain": "delivery"
     },
@@ -8158,9 +8159,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00557.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "access-topology"
+      "domain": "access-topology",
+      "descriptor_ids": [
+        "licenses.search"
+      ]
     },
     {
       "class": "GroupSyncIterator",
@@ -8170,9 +8174,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00557.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
+      "mapping_status": "descriptor",
       "kscapi_present": true,
-      "domain": "access-topology"
+      "domain": "access-topology",
+      "descriptor_ids": [
+        "licenses.search"
+      ]
     },
     {
       "class": "ServerHierarchy",

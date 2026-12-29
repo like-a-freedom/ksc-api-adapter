@@ -64,6 +64,10 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		record(http.MethodPost, path, w, input)
 	})
+	t.Run("license observations", func(t *testing.T) {
+		h, _ := licensePeer(t, 1, []string{licenseRow})
+		record(http.MethodPost, licenseSearch, workflowRequest(h, http.MethodPost, licenseSearch, `{}`), `{}`)
+	})
 	t.Run("infrastructure", func(t *testing.T) {
 		h, c, _, dev := infraPeer(t)
 		ref, e := c.EncodeIntResourceRef(adapter.RefKindServer, 13)

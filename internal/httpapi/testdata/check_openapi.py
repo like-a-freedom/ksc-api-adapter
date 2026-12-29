@@ -80,6 +80,16 @@ for key in operations:
         check(set(params) == {"nFunction", "nVServerId"} and params["nFunction"]["required"]
               and params["nFunction"]["schema"]["enum"] == [1, 2, 3, 4, 5]
               and params["nVServerId"]["schema"]["default"] == -1, "certificate selectors")
+    elif path in ("/v1/licenses/limited-mode", "/v1/licenses/total-count", "/v1/licenses/free-count"):
+        param, = op["parameters"]
+        check(param["in"] == "query" and param["name"] == "functionality"
+              and param["schema"] == {"type": "integer", "enum": [1, 2, 4, 5], "default": 1}, "functionality")
+    elif method == "GET" and path in ("/v1/topology/servers", "/v1/topology/vservers", "/v1/topology/vservers/{ref}/stats"):
+        param, = op["parameters"]
+        names = {"/v1/topology/servers": "group_id", "/v1/topology/vservers": "parent_group_id",
+                 "/v1/topology/vservers/{ref}/stats": "max_agent_inactivity_days"}
+        check(param["in"] == "query" and param["name"] == names[path] and param["schema"]["type"] == "integer",
+              "server scope parameter")
     elif path in ("/v1/queries/ids", "/v1/queries/by-type"):
         param, = op["parameters"]
         check(param["in"] == "query" and param["name"] == "type" and param["required"]
@@ -146,7 +156,7 @@ for case in suite["Examples"]:
     elif status == 200 and path in {"/v1/devices/fields", "/v1/groups/roots", "/v1/devices/search", "/v1/tasks/search",
                                       "/v1/tasks/{ref}/results", "/v1/tasks/{ref}/history",
                                       "/v1/devices/{ref}/task-history", "/v1/inventory/software/search",
-                                      "/v1/devices/{ref}/software"}:
+                                      "/v1/devices/{ref}/software", "/v1/licenses/search"}:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
     elif status == 200 and path.startswith("/v1/update-agents"):
         check("items" in body, "missing point data")

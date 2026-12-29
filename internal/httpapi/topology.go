@@ -8,8 +8,8 @@ import (
 )
 
 func (h *Handler) serveChildServersList(w *responseWriter, r *http.Request, requestID string) {
-	groupID, ok := parseQueryInt(r, "group_id", 0)
-	if !ok {
+	groupID, ok := singleQueryInt(r, "group_id", 0)
+	if !ok || groupID < -1 {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid group_id", requestID, "", nil)
 		return
 	}
@@ -42,8 +42,8 @@ func (h *Handler) serveServerDeletePreview(w *responseWriter, r *http.Request, r
 }
 
 func (h *Handler) serveVServersList(w *responseWriter, r *http.Request, requestID string) {
-	parentGroup, ok := parseQueryInt(r, "parent_group_id", 0)
-	if !ok {
+	parentGroup, ok := singleQueryInt(r, "parent_group_id", 0)
+	if !ok || parentGroup < -1 {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid parent_group_id", requestID, "", nil)
 		return
 	}
@@ -63,7 +63,7 @@ func (h *Handler) serveVServerInfoGet(w *responseWriter, r *http.Request, reques
 }
 
 func (h *Handler) serveVServerStatsGet(w *responseWriter, r *http.Request, requestID string) {
-	days, ok := parseQueryInt(r, "max_agent_inactivity_days", 30)
+	days, ok := singleQueryInt(r, "max_agent_inactivity_days", 30)
 	if !ok || days <= 0 {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "max_agent_inactivity_days must be positive", requestID, "", nil)
 		return

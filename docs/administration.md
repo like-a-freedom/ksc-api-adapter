@@ -81,3 +81,13 @@ For a delivery investigation, follow these steps.
 1. Read `GET update-agents/host/{device-ref}/display-info`. Its [assigned points](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00196.html) can include entries with a gateway role.
 2. Follow a returned `record_ref` at `GET update-agents/{record_ref}/info`. Inspect the [distribution settings](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00195.html) for the group or network scope and the packages and updates flags. The deployment-wide `GET update-agents` list also returns a record reference when the host ID is present.
 3. Pass the same `record_ref` to `POST devices/search` within an authorized branch to check the current device and last contact. A matching record proves neither agent continuity nor actual delivery through this point.
+
+Use `group_id=-1` for secondary servers and `parent_group_id=-1` for virtual servers to request all groups. Omitting the parameter keeps the original group 0 default. KSC visibility restrictions still apply.
+
+## Check license availability
+
+Start with `POST licenses/search` and `{}`. This reads [visible license records](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00581_a5a3ea32d22c4105359cdfb42012bfe95.html). Serial numbers, customer information and key material are excluded from the projection. The adapter opens a new forward iterator for each page, reads only through the requested range and releases it. Large offsets consume extra server calls. An error is distinct from a successful page with zero records.
+
+Use [key properties](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00128.html) to separate capacity, hosts using the current key, hosts with a next key, the limit date and the nearest device expiration. A subscription may have a grace period or an unlimited end date. Preserve missing fields. Do not subtract current hosts from capacity to infer how many licenses are free for an operation.
+
+For a [specific functionality](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00582.html), read `GET licenses/limited-mode`, `GET licenses/total-count` and `GET licenses/free-count` with the same `functionality` query parameter. Use 1 for systems management (the default), 2 for mobile device management, 4 for PCLOUD via a KL license and 5 for PCLOUD via pay-per-use. The counts apply to that functionality. They cannot be attributed to an individual key. The separate `licenses/products` route describes third-party inventory license products.

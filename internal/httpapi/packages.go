@@ -910,12 +910,13 @@ func deliveryAccessRoutes() []route {
 		{method: http.MethodGet, path: "/v1/vapm/attributes-version", operationID: "getVapmAttributesVersion", serve: (*Handler).serveVapmAttrsVersionGet},
 
 		// Licensing
+		{method: http.MethodPost, path: "/v1/licenses/search", operationID: "searchLicenses", serve: (*Handler).serveLicenseObservations},
 		{method: http.MethodGet, path: "/v1/licenses/products", operationID: "listLicenseProducts", serve: (*Handler).serveLicenseProductsList},
 		{method: http.MethodDelete, path: "/v1/licenses/products/{ref}", operationID: "deleteLicenseProduct", serve: (*Handler).serveLicenseProductDelete},
 		{method: http.MethodDelete, path: "/v1/licenses/products/{ref}/preview", operationID: "previewDeleteLicenseProduct", serve: serveDeleteByIntRefPreviewFor("/v1/licenses/products/{ref}/preview", "deleteLicenseProduct", adapter.RefKindKey)},
-		{method: http.MethodGet, path: "/v1/licenses/limited-mode", operationID: "getLicenseLimitedMode", serve: (*Handler).serveLicenseLimitedModeGet},
-		{method: http.MethodGet, path: "/v1/licenses/total-count", operationID: "getTotalLicenseCount", serve: (*Handler).serveLicenseTotalCountGet},
-		{method: http.MethodGet, path: "/v1/licenses/free-count", operationID: "getFreeLicenseCount", serve: (*Handler).serveLicenseFreeCountGet},
+		{method: http.MethodGet, path: "/v1/licenses/limited-mode", operationID: "getLicenseLimitedMode", acceptsQuery: true, serve: (*Handler).serveLicenseLimitedModeGet},
+		{method: http.MethodGet, path: "/v1/licenses/total-count", operationID: "getTotalLicenseCount", acceptsQuery: true, serve: (*Handler).serveLicenseTotalCountGet},
+		{method: http.MethodGet, path: "/v1/licenses/free-count", operationID: "getFreeLicenseCount", acceptsQuery: true, serve: (*Handler).serveLicenseFreeCountGet},
 		{method: http.MethodGet, path: "/v1/licenses/usage", operationID: "getLicenseUsage", acceptsQuery: true, serve: (*Handler).serveLicenseUsageGet},
 
 		// Access Control & TOTP
@@ -938,13 +939,13 @@ func deliveryAccessRoutes() []route {
 		{method: http.MethodGet, path: "/v1/access/totp/can-configure", operationID: "getCanConfigure2Fa", serve: (*Handler).serveTotpCanConfigureGet},
 
 		// Server Topology & Virtual Servers
-		{method: http.MethodGet, path: "/v1/topology/servers", operationID: "listChildServers", serve: (*Handler).serveChildServersList},
+		{method: http.MethodGet, path: "/v1/topology/servers", operationID: "listChildServers", acceptsQuery: true, serve: (*Handler).serveChildServersList},
 		{method: http.MethodGet, path: "/v1/topology/servers/{ref}", operationID: "getServerInfo", serve: (*Handler).serveServerInfoGet},
 		{method: http.MethodDelete, path: "/v1/topology/servers/{ref}", operationID: "deleteServer", serve: (*Handler).serveServerDelete},
 		{method: http.MethodDelete, path: "/v1/topology/servers/{ref}/preview", operationID: "previewDeleteServer", serve: (*Handler).serveServerDeletePreview},
-		{method: http.MethodGet, path: "/v1/topology/vservers", operationID: "listVServers", serve: (*Handler).serveVServersList},
+		{method: http.MethodGet, path: "/v1/topology/vservers", operationID: "listVServers", acceptsQuery: true, serve: (*Handler).serveVServersList},
 		{method: http.MethodGet, path: "/v1/topology/vservers/{ref}", operationID: "getVServerInfo", serve: (*Handler).serveVServerInfoGet},
-		{method: http.MethodGet, path: "/v1/topology/vservers/{ref}/stats", operationID: "getVServerStats", serve: (*Handler).serveVServerStatsGet},
+		{method: http.MethodGet, path: "/v1/topology/vservers/{ref}/stats", operationID: "getVServerStats", acceptsQuery: true, serve: (*Handler).serveVServerStatsGet},
 		{method: http.MethodDelete, path: "/v1/topology/vservers/{ref}", operationID: "deleteVServer", serve: (*Handler).serveVServerDelete},
 		{method: http.MethodDelete, path: "/v1/topology/vservers/{ref}/preview", operationID: "previewDeleteVServer", serve: (*Handler).serveVServerDeletePreview},
 	}

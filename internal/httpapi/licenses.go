@@ -21,7 +21,7 @@ func (h *Handler) serveLicenseProductDelete(w *responseWriter, r *http.Request, 
 }
 
 func (h *Handler) serveLicenseLimitedModeGet(w *responseWriter, r *http.Request, requestID string) {
-	fn, ok := parseQueryUint32(r, "functionality", 1)
+	fn, ok := licenseFunctionality(r)
 	if !ok {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid functionality", requestID, "", nil)
 		return
@@ -33,7 +33,7 @@ func (h *Handler) serveLicenseLimitedModeGet(w *responseWriter, r *http.Request,
 }
 
 func (h *Handler) serveLicenseTotalCountGet(w *responseWriter, r *http.Request, requestID string) {
-	fn, ok := parseQueryUint32(r, "functionality", 1)
+	fn, ok := licenseFunctionality(r)
 	if !ok {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid functionality", requestID, "", nil)
 		return
@@ -45,7 +45,7 @@ func (h *Handler) serveLicenseTotalCountGet(w *responseWriter, r *http.Request, 
 }
 
 func (h *Handler) serveLicenseFreeCountGet(w *responseWriter, r *http.Request, requestID string) {
-	fn, ok := parseQueryUint32(r, "functionality", 1)
+	fn, ok := licenseFunctionality(r)
 	if !ok {
 		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid functionality", requestID, "", nil)
 		return
@@ -417,4 +417,19 @@ func (h *Handler) serveTryToInstallLicForSaas2(w *responseWriter, r *http.Reques
 		}
 		return map[string]any{"ok": true}, http.StatusOK, nil
 	})
+}
+
+func (h *Handler) serveLicenseObservations(w *responseWriter, r *http.Request, requestID string) {
+	var input adapter.PageRequest
+	if !h.decodeQuery(w, r, requestID, &input) {
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Licensing().Search(ctx, input) })
+}
+func licenseFunctionality(r *http.Request) (uint32, bool) {
+	n, ok := singleQueryInt(r, "functionality", 1)
+	if !ok || n < 1 {
+		return 0, false
+	}
+	return uint32(n), adapter.IsLicenseFunctionality(uint32(n))
 }

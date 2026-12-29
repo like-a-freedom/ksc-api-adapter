@@ -26,9 +26,14 @@ type RecordWindow struct {
 type recordSource struct {
 	open, count, read, release string
 	handle, container, rows    string
+	// A GroupSyncIterator returns its total alongside the opening handle.
+	forwardCount string
 }
 
-var serverView = recordSource{MethodViewOpen, MethodViewCount, MethodViewRange, MethodViewClose, "wstrIteratorId", "pRecords", "KLCSP_ITERATOR_ARRAY"}
+var serverView = recordSource{
+	open: MethodViewOpen, count: MethodViewCount, read: MethodViewRange, release: MethodViewClose,
+	handle: "wstrIteratorId", container: "pRecords", rows: "KLCSP_ITERATOR_ARRAY",
+}
 
 // readRecords pins the session from acquisition through cleanup. A new login
 // can make an expired iterator appear empty, so never replay a range request.
@@ -51,6 +56,13 @@ func (c *Client) readRecords(ctx context.Context, b *Budget, source recordSource
 			return ErrMalformedResponse
 		}
 		handle = id
+		if source.forwardCount != "" {
+			n, present, _, e := decodeAttribute[int64](m[source.forwardCount])
+			if e != nil || !present || n < 0 || n > math.MaxInt32 {
+				return ErrMalformedResponse
+			}
+			out.Total = int(n)
+		}
 		return nil
 	}})
 	if handle == "" {
@@ -67,6 +79,9 @@ func (c *Client) readRecords(ctx context.Context, b *Budget, source recordSource
 	}
 	session := c.sessionID
 	selector := map[string]any{source.handle: handle}
+	if source.forwardCount != "" {
+		selector = map[string]any{"szwIterator": handle}
+	}
 	defer func() {
 		clean, cancel := c.cleanupContext(ctx)
 		defer cancel()
@@ -76,6 +91,13 @@ func (c *Client) readRecords(ctx context.Context, b *Budget, source recordSource
 		}
 	}()
 	if err != nil {
+		return out, err
+	}
+	if source.forwardCount != "" {
+		if offset >= out.Total {
+			return out, nil
+		}
+		out.Rows, err = c.forwardRange(ctx, b, source, session, handle, offset, min(limit, out.Total-offset), out.Total)
 		return out, err
 	}
 	_, err = c.doRPC(ctx, b, trace.ID, rpcRequest{method: source.count, sessionID: session, payload: selector, phase: "request", replayUnsafe: true, decode: func(env Envelope) error {
@@ -138,3 +160,45 @@ func (c *Client) view(ctx context.Context, b *Budget, name, filter string, field
 }
 
 func literal(value string) string { return strings.ReplaceAll(value, `"`, `""`) }
+
+// A forward-only iterator starts at zero on every request. Skip in bounded
+// chunks under the same RPC budget. Never report a short read as a full page.
+func (c *Client) forwardRange(ctx context.Context, b *Budget, source recordSource, session, handle string, offset, size, total int) ([]map[string]jsontext.Value, error) {
+	ctx, trace := rpcTrace(ctx)
+	rows := make([]map[string]jsontext.Value, 0, size)
+	for pos := 0; pos < offset+size; {
+		step := min(50, offset+size-pos)
+		input, e := BuildGroupSyncIterGetNext(handle, step)
+		if e != nil {
+			return nil, e
+		}
+		_, e = c.doRPC(ctx, b, trace.ID, rpcRequest{method: source.read, payload: input, sessionID: session, phase: "request", replayUnsafe: true,
+			decodeRaw: func(raw []byte) error {
+				part, err := DecodeGroupSyncPage(raw)
+				if err != nil || part.Count < 1 || part.Count > int64(step) {
+					return ErrMalformedResponse
+				}
+				n := int(part.Count)
+				if part.EOF && pos+n < total {
+					return ErrMalformedResponse
+				}
+				data, err := taskUnwrapParamsOrObject(part.Data)
+				if err != nil {
+					return err
+				}
+				got, err := decodeRecordArray(data[source.rows], n)
+				if err != nil {
+					return err
+				}
+				if pos+n > offset {
+					rows = append(rows, got[max(0, offset-pos):]...)
+				}
+				pos += n
+				return nil
+			}})
+		if e != nil {
+			return nil, e
+		}
+	}
+	return rows, nil
+}

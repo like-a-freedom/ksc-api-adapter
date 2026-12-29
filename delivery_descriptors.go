@@ -63,6 +63,7 @@ const (
 	OpLicenseKeysAdjustKey                              Operation = "license_keys.adjust_key"
 	OpLicenseKeysCheckIfSaasLicenseIsValid              Operation = "license_keys.check_if_saas_license_is_valid"
 	OpLicenseKeysDownloadKeyFiles                       Operation = "license_keys.download_key_files"
+	OpSearchLicenses                                    Operation = "licenses.search"
 	OpLicenseKeysEnumKeys                               Operation = "license_keys.enum_keys"
 	OpLicenseKeysGetKeyData                             Operation = "license_keys.get_key_data"
 	OpLicenseKeysInstallKey                             Operation = "license_keys.install_key"
@@ -289,6 +290,7 @@ func DeliveryClosureDescriptors() []OperationDescriptor {
 		updateDesc(OpLicenseKeysInstallKey, "installKey", BlastRadiusTarget, "LicenseKeys.InstallKey"),
 		updateDesc(OpLicenseKeysUninstallKey, "uninstallKey", BlastRadiusTarget, "LicenseKeys.UninstallKey"),
 		readDesc(OpLicenseKeysGetKeyData, "getKeyData", "LicenseKeys.GetKeyData"),
+		readDesc(OpSearchLicenses, "searchLicenses", "LicenseKeys.EnumKeys", "GroupSyncIterator.GetNextItems", "GroupSyncIterator.ReleaseIterator"),
 		readDesc(OpLicenseKeysEnumKeys, "enumKeys", "LicenseKeys.EnumKeys"),
 		execDesc(OpLicenseKeysAcquireKeyHosts, "acquireKeyHosts", DurationBounded, "LicenseKeys.AcquireKeyHosts"),
 		readDesc(OpLicenseKeysCheckIfSaasLicenseIsValid, "checkIfSaasLicenseIsValid", "LicenseKeys.CheckIfSaasLicenseIsValid"),
