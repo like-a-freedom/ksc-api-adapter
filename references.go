@@ -234,12 +234,6 @@ func groupRecordRefWithRoots(key ReferenceKey, generation string, id int, roots 
 	return encodeGroupChildRef(key, generation, id)
 }
 
-// groupRecordRef preserves the legacy canonical mapping for older call sites.
-// Operations that have read the live root IDs must use groupRecordRefWithRoots.
-func groupRecordRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
-	return groupRecordRefWithRoots(key, generation, id, groupRootIDs{managed: 0, unassigned: 1})
-}
-
 func encodeGroupChildRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
 	if id <= 0 {
 		return GroupRef{}, invalidReference()

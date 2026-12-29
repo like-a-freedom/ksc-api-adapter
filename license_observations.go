@@ -99,7 +99,11 @@ func (l *Licensing) AssignedHosts(ctx context.Context, ref ResourceRef, q PageRe
 	if !ok {
 		return page, apiError(ErrNotFound, "requested resource is unavailable", nil)
 	}
-	err = l.client.runExtOp(ctx, OpSearchLicenses, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+	err = l.client.runExtOp(ctx, OpSearchLicenses, 0, func(ctx context.Context, b *kscapi.Budget, tr *telemetry.Trace) error {
+		roots, err := l.client.readGroupRootIDs(ctx, b, tr.ID, "", nil)
+		if err != nil {
+			return err
+		}
 		window, err := l.client.native.LicenseObservationHosts(ctx, b, licenseOffset, q.Offset, limit, func(serial string) bool {
 			actualTag, tagErr := l.client.licenseSerialTag(serial)
 			if tagErr != nil {
@@ -113,7 +117,7 @@ func (l *Licensing) AssignedHosts(ctx context.Context, ref ResourceRef, q PageRe
 			}
 			return err
 		}
-		items := make([]LicenseHostObservation, 0, len(window.Rows))
+		observed := make([]kscapi.LicenseHostObservation, 0, len(window.Rows))
 		for _, row := range window.Rows {
 			item, e := kscapi.DecodeLicenseHostObservation(row)
 			if e != nil {
@@ -122,7 +126,14 @@ func (l *Licensing) AssignedHosts(ctx context.Context, ref ResourceRef, q PageRe
 			if item.GroupID == nil || *item.GroupID < 0 {
 				return apiError(ErrForbidden, "license host group scope cannot be resolved", nil)
 			}
-			groupRef, e := l.client.observedGroup(ctx, OpGetGroup, *item.GroupID)
+			if e = l.client.authorize(ctx, Intent{Operation: OpGetGroup, Impact: ImpactRead, TargetGeneration: l.client.generation, ResolvedGroupID: new(*item.GroupID)}); e != nil {
+				return e
+			}
+			observed = append(observed, item)
+		}
+		items := make([]LicenseHostObservation, 0, len(observed))
+		for _, item := range observed {
+			groupRef, e := l.client.observedGroupWithRoots(ctx, OpGetGroup, *item.GroupID, roots)
 			if e != nil {
 				return e
 			}

@@ -44,6 +44,7 @@ func (d *Devices) Get(ctx context.Context, ref DeviceRef, fields []DeviceField) 
 		return device, err
 	}
 	defer finish()
+	budget := c.budget()
 	authorize := func(group *int) error {
 		return c.authorize(op, Intent{Operation: OpGetDevice, Impact: ImpactRead, TargetGeneration: c.generation, RequestedDevice: new(ref), Fields: slices.Clone(fields), ResolvedGroupID: group})
 	}
@@ -54,7 +55,7 @@ func (d *Devices) Get(ctx context.Context, ref DeviceRef, fields []DeviceField) 
 	if err != nil {
 		return device, err
 	}
-	row, err := c.native.GetHostInfo(op, c.budget(), trace.ID, host, attrs)
+	row, err := c.native.GetHostInfo(op, budget, trace.ID, host, attrs)
 	if err != nil {
 		return device, upstreamError("could not read device", err)
 	}
@@ -64,7 +65,15 @@ func (d *Devices) Get(ctx context.Context, ref DeviceRef, fields []DeviceField) 
 	if err := authorize(new(*row.GroupID)); err != nil {
 		return device, err
 	}
-	device = projectDevice(c.key, c.generation, row, fields)
+	if slices.Contains(fields, DeviceGroupField) {
+		roots, err := c.readGroupRootIDs(op, budget, trace.ID, "", nil)
+		if err != nil {
+			return device, err
+		}
+		device = projectDeviceWithRoots(c.key, c.generation, row, fields, roots)
+	} else {
+		device = projectDevice(c.key, c.generation, row, fields)
+	}
 	if slices.Contains(fields, DisplayName) && row.DisplayName != nil {
 		tag, err := DeviceFingerprintETag(*row.GroupID, *row.DisplayName)
 		if err != nil {

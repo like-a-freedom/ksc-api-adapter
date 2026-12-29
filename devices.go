@@ -144,6 +144,9 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 		if err != nil {
 			return page, upstreamError("could not read saved selection", err)
 		}
+		if selection.ID != nil && *selection.ID != int64(id) {
+			return page, upstreamError("could not read saved selection", kscapi.ErrMalformedResponse)
+		}
 		if !criteria.ApplySelection(selection) {
 			return page, apiError(ErrInvalidRequest, "expected a computer selection with a usable query", nil)
 		}
@@ -214,6 +217,10 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 }
 
 func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fields []DeviceField) Device {
+	return projectDeviceWithRoots(key, generation, row, fields, groupRootIDs{managed: 0, unassigned: 1})
+}
+
+func projectDeviceWithRoots(key ReferenceKey, generation string, row kscapi.HostRow, fields []DeviceField, roots groupRootIDs) Device {
 	device := Device{Origin: OriginStandalone}
 	if record, err := encodeResourceRef(key, generation, RefKindHostRecord, row.HostName); err == nil {
 		device.RecordRef = &record
@@ -258,7 +265,7 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 			missing = device.Architecture == nil
 		case DeviceGroupField:
 			if row.GroupID != nil {
-				ref, e := groupRecordRef(key, generation, *row.GroupID)
+				ref, e := groupRecordRefWithRoots(key, generation, *row.GroupID, roots)
 				if e == nil {
 					device.Group = &DeviceGroup{Ref: ref}
 				}

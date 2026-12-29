@@ -130,7 +130,7 @@ func TestTaskWorkflowSearchFailedRead(t *testing.T) {
 		w := workflowRequest(h, "POST", "/v1/tasks/search", `{}`)
 		if stage == "ReleaseIterator" {
 			if w.Code != 200 || !strings.Contains(w.Body.String(), "cleanup_failed") {
-				t.Errorf("release lost primary result: %d", w.Code)
+				t.Errorf("release lost primary result: %d %s", w.Code, w.Body.String())
 			}
 		} else if w.Code < 400 || strings.Contains(w.Body.String(), "do-not-return") {
 			t.Errorf("error at %s masked: %d", stage, w.Code)

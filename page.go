@@ -76,13 +76,13 @@ func (c *Client) groupForRead(ctx context.Context, b *kscapi.Budget, tr *telemet
 	return id, nil
 }
 
-func (c *Client) observedGroup(ctx context.Context, op Operation, id int) (*GroupRef, error) {
-	if id < 0 {
+func (c *Client) observedGroupWithRoots(ctx context.Context, op Operation, id int, roots groupRootIDs) (*GroupRef, error) {
+	if id < 0 || !roots.valid() {
 		return nil, kscapi.ErrMalformedResponse
 	}
 	if err := c.authorize(ctx, Intent{Operation: op, Impact: ImpactRead, TargetGeneration: c.generation, ResolvedGroupID: new(id)}); err != nil {
 		return nil, err
 	}
-	ref, err := groupRecordRef(c.key, c.generation, id)
+	ref, err := groupRecordRefWithRoots(c.key, c.generation, id, roots)
 	return &ref, err
 }

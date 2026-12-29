@@ -83,28 +83,50 @@ func (t *Tasks) Search(ctx context.Context, q TaskSearch) (ListPage[TaskItem], e
 			}
 			query.Group = &id
 		}
+		var rootIDs groupRootIDs
+		if q.Group == nil {
+			roots, e := c.readGroupRootIDs(ctx, b, tr.ID, "", nil)
+			if e != nil {
+				return e
+			}
+			rootIDs = roots
+		}
 		window, e := c.native.GroupTasks(ctx, b, query, q.Offset, limit)
 		if e != nil {
 			return e
 		}
-		items := make([]TaskItem, 0, len(window.Rows))
+		rows := make([]kscapi.TaskListRow, 0, len(window.Rows))
 		for _, row := range window.Rows {
 			data, e := kscapi.DecodeTaskListRow(row)
 			if e != nil {
 				return e
 			}
-			if query.Group != nil && *data.Group != *query.Group {
+			if query.Group != nil && (data.Group == nil || *data.Group != *query.Group) {
 				return apiError(ErrNotFound, "unavailable group", nil)
 			}
+			if data.Group != nil && *data.Group >= 0 {
+				if e = c.authorize(ctx, Intent{Operation: OpSearchTasks, Impact: ImpactRead, TargetGeneration: c.generation, ResolvedGroupID: new(*data.Group)}); e != nil {
+					return e
+				}
+			}
+			rows = append(rows, data)
+		}
+		items := make([]TaskItem, 0, len(rows))
+		for _, data := range rows {
 			ref, e := c.EncodeResourceRef(RefKindTask, data.ID)
 			if e != nil {
 				return kscapi.ErrMalformedResponse
 			}
 			item := TaskItem{Ref: ref, Name: data.Name, Number: data.Number, Kind: data.Kind, Product: data.Product, Version: data.Version, Failed: data.Failed, Assignment: taskDestination(data.Assignment), IncludeSecondary: data.IncludeSecondary}
-			if *data.Group >= 0 {
-				item.GroupRef, e = c.observedGroup(ctx, OpSearchTasks, *data.Group)
-				if e != nil {
-					return e
+			if data.Group != nil && *data.Group >= 0 {
+				if q.Group != nil {
+					item.GroupRef = new(*q.Group)
+				} else {
+					groupRef, refErr := groupRecordRefWithRoots(c.key, c.generation, *data.Group, rootIDs)
+					if refErr != nil {
+						return refErr
+					}
+					item.GroupRef = &groupRef
 				}
 				item.GroupName = data.GroupName
 			}

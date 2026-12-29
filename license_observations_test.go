@@ -24,6 +24,10 @@ func TestAssignedHostsChecksReadAndResolvedGroupAuthorization(t *testing.T) {
 			kscapitest.WriteSession(t, w, "license-scope-session")
 		case "/api/v1.0/Session.EndSession":
 			licenseTestWrite(t, w, `{}`)
+		case "/api/v1.0/HostGroup.GroupIdGroups":
+			licenseTestWrite(t, w, `{"PxgRetVal":0}`)
+		case "/api/v1.0/HostGroup.GroupIdUnassigned":
+			licenseTestWrite(t, w, `{"PxgRetVal":1}`)
 		case "/api/v1.0/LicenseKeys.EnumKeys":
 			licenseTestWrite(t, w, `{"wstrIterator":"license-iter","lKeyCount":1}`)
 		case "/api/v1.0/LicenseKeys.AcquireKeyHosts":
