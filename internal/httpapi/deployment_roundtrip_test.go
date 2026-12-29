@@ -752,3 +752,335 @@ func TestDeploymentRunRejectsDeviceInNewGroupWithoutExecutionRights(t *testing.T
 		t.Fatal("expected OpRunDeploymentTask authorization denial for group 30")
 	}
 }
+
+func TestDeploymentManualInstallationFailsBeforeAddTaskOnKnownBudgetShortfall(t *testing.T) {
+	type hostSpec struct {
+		host     string
+		instance string
+	}
+	makeHosts := func(n int) []hostSpec {
+		hosts := make([]hostSpec, 0, n)
+		for i := 1; i <= n; i++ {
+			hosts = append(hosts, hostSpec{
+				host:     fmt.Sprintf("confirmed-linux-%02d", i),
+				instance: fmt.Sprintf("agent-installation-%02d", i),
+			})
+		}
+		return hosts
+	}
+	newPagedLab := func(t *testing.T, hosts []hostSpec) (
+		h *Handler,
+		client *adapter.Client,
+		peer *kscapitest.Peer,
+		pkgRef adapter.ResourceRef,
+		targetRefs []adapter.DeviceRef,
+		onePerChunk *atomic.Bool,
+		failGetTaskData *atomic.Bool,
+	) {
+		t.Helper()
+		onePerChunk = &atomic.Bool{}
+		onePerChunk.Store(true)
+		failGetTaskData = &atomic.Bool{}
+
+		rows := make([]map[string]any, 0, len(hosts))
+		hostList := make([]map[string]any, 0, len(hosts))
+		for _, hs := range hosts {
+			rows = append(rows, map[string]any{
+				"KLHST_WKS_HOSTNAME": hs.host,
+				"KLHST_INSTANCEID":   hs.instance,
+				"KLVSRV_ID":          0,
+				"KLHST_WKS_GROUPID":  0,
+				"KLHST_WKS_DN":       "Linux endpoint",
+				"KLHST_WKS_OS_NAME":  "Linux",
+				"KLHST_WKS_PTYPE":    6,
+				"KLHST_WKS_STATUS":   4,
+			})
+			hostList = append(hostList, map[string]any{
+				"type": "params",
+				"value": map[string]any{
+					"HostName":    hs.host,
+					"Preliminary": false,
+				},
+			})
+		}
+		taskDataBytes, err := json.Marshal(map[string]any{
+			"PxgRetVal": map[string]any{
+				"TASKSCH_TYPE": 0,
+				"TASK_INFO_PARAMS": map[string]any{
+					"DisplayName":                     deploymentTestName,
+					"PRTS_TASK_GROUPID":               -1,
+					"PRTS_TASK_TARGET_COMPUTERS_TYPE": 1,
+					"klprts-TaskScheduleSubtype":      256,
+					"HostList":                        hostList,
+				},
+				"TASK_ADDITIONAL_PARAMS": map[string]any{
+					"KLTSKDPL_PACKAGE_PRODUCT":              19,
+					"KLTSK_RI_CHECK_OS":                     true,
+					"KLTSK_RI_USE_NAGENT":                   true,
+					"KLTSK_RI_USE_SHARE":                    false,
+					"KLTSK_RI_USE_SHARE_SRV":                false,
+					"KLTSK_RI_USE_SHARE_UA":                 false,
+					"KLTSK_RU_REBOOT_IMMEDIATELY":           false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":        false,
+					"KLTSK_RU_FORCE_APPS_CLOSED":            false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD": 0,
+					"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":   0,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("marshal task data: %v", err)
+		}
+
+		override := func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+			switch call.Method {
+			case "/api/v1.0/PackagesApi.GetPackageInfo2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"12.2","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+			case "/api/v1.0/HostGroup.FindHosts":
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":%d,"strAccessor":"acc-paged"}`, len(rows)))
+			case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+				var req struct {
+					Start int `json:"nStart"`
+					Count int `json:"nCount"`
+				}
+				if decErr := json.Unmarshal(call.Body, &req); decErr != nil {
+					t.Errorf("decode GetItemsChunk: %v", decErr)
+					return true
+				}
+				if req.Start >= len(rows) {
+					kscapitest.WriteChunk(t, w, nil)
+					return true
+				}
+				end := len(rows)
+				if onePerChunk.Load() {
+					end = req.Start + 1
+				} else if req.Start+req.Count < end {
+					end = req.Start + req.Count
+				}
+				kscapitest.WriteChunk(t, w, rows[req.Start:end])
+			case "/api/v1.0/ChunkAccessor.Release":
+				writeHTTPResponse(t, w, `{}`)
+			case "/api/v1.0/Tasks.AddTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":"`+deploymentTestTaskID+`"}`)
+			case "/api/v1.0/Tasks.GetTaskGroup":
+				writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+			case "/api/v1.0/Tasks.GetTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
+			case "/api/v1.0/Tasks.GetTaskData":
+				if failGetTaskData.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return true
+				}
+				writeHTTPResponse(t, w, string(taskDataBytes))
+			case "/api/v1.0/Tasks.GetTaskStartEvent":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
+			case "/api/v1.0/Tasks.GetTaskStatistics2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			case "/api/v1.0/Tasks.RunTask":
+				writeHTTPResponse(t, w, `{}`)
+			default:
+				return false
+			}
+			return true
+		}
+
+		var key adapter.ReferenceKey
+		h, client, peer, key = administrationPeer(t, override,
+			"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+		)
+		pkgRef, err = client.EncodeIntResourceRef(adapter.RefKindPackage, 19)
+		if err != nil {
+			t.Fatalf("EncodeIntResourceRef(package): %v", err)
+		}
+		// Warm the KSC session before measuring the per-request RPC boundary:
+		// 4 hosts at 1 row/chunk uses 8 warm ordinary RPCs (15-8 = 7 remaining == manualInstallationCommitAndVerifyRPCs),
+		// while a cold StartSession consumes 1 extra ordinary RPC.
+		if _, warmErr := client.Deployments().Package(t.Context(), pkgRef); warmErr != nil {
+			t.Fatalf("warm session via Package: %v", warmErr)
+		}
+		targetRefs = make([]adapter.DeviceRef, 0, len(hosts))
+		for _, hs := range hosts {
+			targetRefs = append(targetRefs, makeSignedTestDeviceRef(t, key, workflowScope, hs.host, hs.instance))
+		}
+		return h, client, peer, pkgRef, targetRefs, onePerChunk, failGetTaskData
+	}
+
+	t.Run("four_hosts_one_per_chunk_succeeds", func(t *testing.T) {
+		h, _, peer, pkgRef, targetRefs, _, _ := newPagedLab(t, makeHosts(4))
+		body := jsonBody(t, adapter.ManualInstallationInput{
+			PackageRef: pkgRef,
+			Name:       deploymentTestName,
+			TargetRefs: targetRefs,
+		})
+
+		preview := workflowRequest(h, http.MethodPost, "/v1/deployments/install/preview", body)
+		if preview.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", preview.Code, preview.Body.String())
+		}
+		var previewBody struct {
+			ETag           string `json:"etag"`
+			CanCreate      bool   `json:"can_create"`
+			WouldBeAllowed bool   `json:"would_be_allowed"`
+			BlockingReason string `json:"blocking_reason"`
+		}
+		if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if previewBody.ETag == "" || !previewBody.CanCreate || !previewBody.WouldBeAllowed || previewBody.BlockingReason != "" {
+			t.Fatalf("preview = %s, want etag, can_create=true, would_be_allowed=true, blocking_reason=\"\"", preview.Body.String())
+		}
+
+		created := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+		if created.Code != http.StatusCreated {
+			t.Fatalf("create = %d, want 201: %s", created.Code, created.Body.String())
+		}
+		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
+			t.Fatalf("Tasks.AddTask calls = %d, want 1", got)
+		}
+		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+			t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("five_hosts_one_per_chunk_fails_before_add_task", func(t *testing.T) {
+		h, _, peer, pkgRef, targetRefs, onePerChunk, _ := newPagedLab(t, makeHosts(5))
+		body := jsonBody(t, adapter.ManualInstallationInput{
+			PackageRef: pkgRef,
+			Name:       deploymentTestName,
+			TargetRefs: targetRefs,
+		})
+
+		preview := workflowRequest(h, http.MethodPost, "/v1/deployments/install/preview", body)
+		if preview.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", preview.Code, preview.Body.String())
+		}
+		var previewBody struct {
+			ETag           string `json:"etag"`
+			CanCreate      bool   `json:"can_create"`
+			WouldBeAllowed bool   `json:"would_be_allowed"`
+			BlockingReason string `json:"blocking_reason"`
+		}
+		if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if previewBody.ETag == "" || previewBody.CanCreate || previewBody.WouldBeAllowed || previewBody.BlockingReason != "insufficient_rpc_budget" {
+			t.Errorf("preview = %s, want can_create=false, would_be_allowed=false, blocking_reason=insufficient_rpc_budget", preview.Body.String())
+		}
+		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 0 {
+			t.Fatalf("preview called Tasks.AddTask %d times, want 0", got)
+		}
+
+		checkCreateRejected := func(t *testing.T, label, etag string) {
+			t.Helper()
+			callStart := len(peer.Calls())
+			created := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", body, etag)
+			calls := peer.Calls()[callStart:]
+			if created.Code != http.StatusTooManyRequests {
+				t.Fatalf("%s create = %d, want 429 (AddTask=%d, RunTask=%d): %s",
+					label, created.Code,
+					countHTTPCalls(calls, "/api/v1.0/Tasks.AddTask"),
+					countHTTPCalls(calls, "/api/v1.0/Tasks.RunTask"),
+					created.Body.String(),
+				)
+			}
+			var problem struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(created.Body.Bytes(), &problem); err != nil {
+				t.Fatalf("%s decode problem: %v", label, err)
+			}
+			if problem.Code != "budget_exceeded" {
+				t.Fatalf("%s problem code = %q, want budget_exceeded: %s", label, problem.Code, created.Body.String())
+			}
+			if created.Header().Get("Retry-After") == "" {
+				t.Fatalf("%s missing Retry-After header", label)
+			}
+			if got := countHTTPCalls(calls, "/api/v1.0/Tasks.AddTask"); got != 0 {
+				t.Fatalf("%s Tasks.AddTask calls = %d, want 0", label, got)
+			}
+			if got := countHTTPCalls(calls, "/api/v1.0/Tasks.RunTask"); got != 0 {
+				t.Fatalf("%s Tasks.RunTask calls = %d, want 0", label, got)
+			}
+		}
+
+		// Case 1: create with ETag from the one-per-chunk preview.
+		checkCreateRejected(t, "blocked_preview_etag", previewBody.ETag)
+
+		// Case 2: preview returns all 5 hosts in 1 chunk (allowed), then create returns 1 host per chunk.
+		onePerChunk.Store(false)
+		allowedPreview := workflowRequest(h, http.MethodPost, "/v1/deployments/install/preview", body)
+		if allowedPreview.Code != http.StatusOK {
+			t.Fatalf("single-chunk preview = %d: %s", allowedPreview.Code, allowedPreview.Body.String())
+		}
+		var allowedBody struct {
+			ETag      string `json:"etag"`
+			CanCreate bool   `json:"can_create"`
+		}
+		if err := json.Unmarshal(allowedPreview.Body.Bytes(), &allowedBody); err != nil {
+			t.Fatalf("decode single-chunk preview: %v", err)
+		}
+		if allowedBody.ETag == "" || !allowedBody.CanCreate {
+			t.Fatalf("single-chunk preview = %s, want non-empty etag and can_create=true", allowedPreview.Body.String())
+		}
+		onePerChunk.Store(true)
+		checkCreateRejected(t, "paging_drift_after_allowed_preview", allowedBody.ETag)
+	})
+
+	t.Run("uncertain_post_add_task_failure_retains_reconcile_link", func(t *testing.T) {
+		h, client, peer, pkgRef, targetRefs, _, failGetTaskData := newPagedLab(t, makeHosts(1))
+		body := jsonBody(t, adapter.ManualInstallationInput{
+			PackageRef: pkgRef,
+			Name:       deploymentTestName,
+			TargetRefs: targetRefs,
+		})
+
+		preview := workflowRequest(h, http.MethodPost, "/v1/deployments/install/preview", body)
+		if preview.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", preview.Code, preview.Body.String())
+		}
+		var previewBody struct {
+			ETag      string `json:"etag"`
+			CanCreate bool   `json:"can_create"`
+		}
+		if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if previewBody.ETag == "" || !previewBody.CanCreate {
+			t.Fatalf("preview = %s, want non-empty etag and can_create=true", preview.Body.String())
+		}
+
+		failGetTaskData.Store(true)
+		created := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+		if created.Code != http.StatusBadGateway {
+			t.Fatalf("create = %d, want 502: %s", created.Code, created.Body.String())
+		}
+		var problem struct {
+			Code      string `json:"code"`
+			Outcome   string `json:"outcome"`
+			Reconcile struct {
+				Method string `json:"method"`
+				Href   string `json:"href"`
+			} `json:"reconcile"`
+		}
+		if err := json.Unmarshal(created.Body.Bytes(), &problem); err != nil {
+			t.Fatalf("decode problem: %v", err)
+		}
+		if problem.Code != "outcome_unknown" || problem.Outcome != "unknown" {
+			t.Fatalf("problem code/outcome = %q/%q, want outcome_unknown/unknown: %s", problem.Code, problem.Outcome, created.Body.String())
+		}
+		taskRef, err := client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+		if err != nil {
+			t.Fatalf("EncodeResourceRef(task): %v", err)
+		}
+		wantHref := "/v1/tasks/" + taskRef.String() + "/deployment"
+		if problem.Reconcile.Method != http.MethodGet || problem.Reconcile.Href != wantHref {
+			t.Fatalf("reconcile = %+v, want GET %s: %s", problem.Reconcile, wantHref, created.Body.String())
+		}
+		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
+			t.Fatalf("Tasks.AddTask calls = %d, want 1", got)
+		}
+		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+			t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+		}
+	})
+}

@@ -10,7 +10,12 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
-const deploymentAssignmentTargetLimit = 100
+const (
+	deploymentAssignmentTargetLimit = 100
+	// manualInstallationCommitAndVerifyRPCs covers 1 AddTask call plus 6 verification reads:
+	// GetTaskGroup, GetTask, GetTaskData, GetTaskStartEvent, GetTaskStatistics2, and GetPackageInfo2.
+	manualInstallationCommitAndVerifyRPCs = 7
+)
 
 type Deployments struct{ client *Client }
 
@@ -235,6 +240,9 @@ func (d *Deployments) CreateManualInstallation(ctx context.Context, input Manual
 		actual, tagErr := ParseStrongETag(preview.ETag)
 		if tagErr != nil || !actual.Equal(expected) {
 			return &Error{Code: ErrPreconditionFailed, Message: "package or target identity changed since preview"}
+		}
+		if b.RemainingOrdinaryRPCs() < manualInstallationCommitAndVerifyRPCs {
+			return kscapi.ErrBudgetExceeded
 		}
 		if !preview.CanCreate {
 			return apiError(ErrInvalidRequest, "package and target scope are not compatible", nil)
@@ -1202,6 +1210,9 @@ func (d *Deployments) previewManualInstallationInScope(ctx context.Context, b *k
 				break
 			}
 		}
+	}
+	if preview.BlockingReason == "" && b.RemainingOrdinaryRPCs() < manualInstallationCommitAndVerifyRPCs {
+		preview.BlockingReason = "insufficient_rpc_budget"
 	}
 	preview.CanCreate = preview.BlockingReason == ""
 	preview.ETag = deploymentETag(struct {

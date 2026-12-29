@@ -23,6 +23,19 @@ func (b *Budget) CanAcquire() bool {
 		b.UsedBytes-b.reserveBytes < b.MaxBytes-b.ReserveBytes
 }
 
+// RemainingOrdinaryRPCs returns the number of ordinary (non-reserve) RPCs left
+// in the budget, or 0 if the budget is invalid or exhausted.
+func (b *Budget) RemainingOrdinaryRPCs() int {
+	if !b.valid() {
+		return 0
+	}
+	remaining := (b.MaxRPCs - b.ReserveRPCs) - (b.UsedRPCs - b.reserveRPCs)
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
+}
+
 func (b *Budget) valid() bool {
 	return b != nil && b.MaxRPCs > 0 && b.MaxBytes > 0 && b.ReserveRPCs >= 0 && b.ReserveBytes >= 0 &&
 		b.ReserveRPCs <= b.MaxRPCs && b.ReserveBytes <= b.MaxBytes && b.UsedRPCs >= 0 && b.UsedBytes >= 0 &&

@@ -346,6 +346,10 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 				WriteProblem(w, http.StatusForbidden, string(apiErr.Code), apiErr.Message, requestID, "", nil)
 				emitAudit(adapter.OutcomeRejected, "", http.StatusForbidden, apiErr.Code)
 				return
+			case adapter.ErrBudgetExceeded:
+				writeProblem(w, http.StatusTooManyRequests, string(apiErr.Code), "Operation budget exceeded", requestID, "", nil, retryAfter(time.Second))
+				emitAudit(adapter.OutcomeRejected, "", http.StatusTooManyRequests, apiErr.Code)
+				return
 			}
 		}
 		code := adapter.ErrOutcomeUnknown
