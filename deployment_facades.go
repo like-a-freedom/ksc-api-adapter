@@ -219,19 +219,20 @@ func (d *Deployments) authorizeDeploymentWrite(ctx context.Context, operation Op
 	return nil
 }
 
-func (d *Deployments) CreateManualInstallation(ctx context.Context, input ManualInstallationInput, expectedETag string) (ResourceRef, error) {
+func (d *Deployments) CreateManualInstallation(ctx context.Context, input ManualInstallationInput, expectedETag string) (ManualInstallationReceipt, error) {
 	if d == nil || d.client == nil {
-		return ResourceRef{}, configError("deployment operations require a configured client", nil)
+		return ManualInstallationReceipt{}, configError("deployment operations require a configured client", nil)
 	}
 	if err := validateManualInstallationInput(input); err != nil {
-		return ResourceRef{}, err
+		return ManualInstallationReceipt{}, err
 	}
 	expected, err := ParseStrongETag(expectedETag)
 	if err != nil {
-		return ResourceRef{}, apiError(ErrInvalidRequest, "a strong installation preview ETag is required", nil)
+		return ManualInstallationReceipt{}, apiError(ErrInvalidRequest, "a strong installation preview ETag is required", nil)
 	}
 	c := d.client
-	var result ResourceRef
+	var ref ResourceRef
+	var receipt ManualInstallationReceipt
 	err = c.runExtOp(ctx, OpCreateManualInstallation, 0, func(ctx context.Context, b *kscapi.Budget, tr *telemetry.Trace) error {
 		preview, readErr := d.previewManualInstallationInScope(ctx, b, tr, input)
 		if readErr != nil {
@@ -298,54 +299,62 @@ func (d *Deployments) CreateManualInstallation(ctx context.Context, input Manual
 		if createErr != nil {
 			return createErr
 		}
-		result, createErr = c.EncodeResourceRef(RefKindTask, id)
+		ref, createErr = c.EncodeResourceRef(RefKindTask, id)
 		if createErr != nil {
 			return createErr
 		}
-		verifyErr := d.verifyCreatedManualInstallation(ctx, b, id, input, preview, int64(packageID), targetHostNames)
+		stats, verifyErr := d.verifyCreatedManualInstallation(ctx, b, id, input, preview, int64(packageID), targetHostNames)
 		if verifyErr != nil {
 			return &Error{Code: ErrOutcomeUnknown, Outcome: OutcomeUnknown, Message: "installation task was created but saved settings could not be verified", Err: verifyErr}
+		}
+		state, history := manualInstallationExecutionHistory(stats)
+		receipt = ManualInstallationReceipt{
+			Ref:              ref,
+			State:            state,
+			Schedule:         "manual",
+			StartRequested:   false,
+			ExecutionHistory: history,
 		}
 		return nil
 	})
 	if err != nil {
-		if !result.IsZero() {
-			return result, &Error{Code: ErrOutcomeUnknown, Outcome: OutcomeUnknown, Message: "installation task was created but saved settings could not be verified", Err: err}
+		if !ref.IsZero() {
+			return ManualInstallationReceipt{Ref: ref}, &Error{Code: ErrOutcomeUnknown, Outcome: OutcomeUnknown, Message: "installation task was created but saved settings could not be verified", Err: err}
 		}
-		return ResourceRef{}, upstreamError("could not create manual installation task", err)
+		return ManualInstallationReceipt{}, upstreamError("could not create manual installation task", err)
 	}
-	return result, nil
+	return receipt, nil
 }
 
-func (d *Deployments) verifyCreatedManualInstallation(ctx context.Context, b *kscapi.Budget, id string, input ManualInstallationInput, preview ManualInstallationPreview, packageID int64, targetHostNames []string) error {
+func (d *Deployments) verifyCreatedManualInstallation(ctx context.Context, b *kscapi.Budget, id string, input ManualInstallationInput, preview ManualInstallationPreview, packageID int64, targetHostNames []string) (kscapi.TaskStatistics, error) {
 	groupID, err := d.client.Tasks().currentGroup(ctx, b, OpGetTaskDeployment, id)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	summary, err := d.client.native.GetTask(ctx, b, id)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	data, err := d.client.native.GetTaskData(ctx, b, id)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	event, err := d.client.native.GetTaskStartEvent(ctx, b, id)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	stats, err := d.client.native.GetTaskStatistics2(ctx, b, id)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	packageInfo, err := d.readPackage(ctx, b, packageID, input.PackageRef)
 	if err != nil {
-		return err
+		return kscapi.TaskStatistics{}, err
 	}
 	if !manualInstallationMatchesSavedData(groupID, summary, data, event, stats, packageInfo, packageID, input, preview, targetHostNames) {
-		return apiError(ErrPreconditionFailed, "saved installation settings did not match the requested manual task", nil)
+		return kscapi.TaskStatistics{}, apiError(ErrPreconditionFailed, "saved installation settings did not match the requested manual task", nil)
 	}
-	return nil
+	return stats, nil
 }
 
 func manualInstallationMatchesSavedData(groupID int64, summary kscapi.TaskSummary, data map[string]jsontext.Value, event kscapi.TaskStartEvent, stats kscapi.TaskStatistics, packageInfo DeploymentPackage, packageID int64, input ManualInstallationInput, preview ManualInstallationPreview, targetHostNames []string) bool {

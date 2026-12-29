@@ -41,6 +41,7 @@ type deploymentRoundTripHTTP struct {
 	chunkReads         atomic.Int64
 	driftOnChunkRead   atomic.Int64
 	driftDeviceGroupID atomic.Int64
+	stats2JSON         atomic.Value
 }
 
 func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTripHTTP {
@@ -108,7 +109,11 @@ func newDeploymentRoundTripHTTPWithAuthorize(t *testing.T, authorize func(contex
 		case "/api/v1.0/Tasks.GetTaskStartEvent":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
 		case "/api/v1.0/Tasks.GetTaskStatistics2":
-			writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			if custom, ok := lab.stats2JSON.Load().(string); ok && custom != "" {
+				writeHTTPResponse(t, w, custom)
+			} else {
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			}
 		case "/api/v1.0/Tasks.RunTask":
 			writeHTTPResponse(t, w, `{}`)
 		default:
@@ -267,15 +272,18 @@ func TestDeploymentManualInstallationHTTPRoundTripCreatesOnceAndStaysManual(t *t
 		t.Fatalf("manual installation with preview If-Match = %d after %d KSC calls (%d AddTask, %d FindHosts, %d GetItemsChunk): %s", created.Code, len(createCalls), countHTTPCalls(createCalls, "/api/v1.0/Tasks.AddTask"), countHTTPCalls(createCalls, "/api/v1.0/HostGroup.FindHosts"), countHTTPCalls(createCalls, "/api/v1.0/ChunkAccessor.GetItemsChunk"), created.Body.String())
 	}
 	var createdBody struct {
-		Ref      string `json:"ref"`
-		State    string `json:"state"`
-		Schedule string `json:"schedule"`
+		Ref              string `json:"ref"`
+		State            string `json:"state"`
+		Schedule         string `json:"schedule"`
+		StartRequested   *bool  `json:"start_requested"`
+		ExecutionHistory string `json:"execution_history"`
 	}
 	if err := json.Unmarshal(created.Body.Bytes(), &createdBody); err != nil {
 		t.Fatalf("decode manual installation response: %v", err)
 	}
-	if createdBody.Ref == "" || createdBody.State != "created_not_started" || createdBody.Schedule != "manual" {
-		t.Fatalf("creation response did not confirm a manual non-started task: %s", created.Body.String())
+	if createdBody.Ref == "" || createdBody.State != "created_not_started" || createdBody.Schedule != "manual" ||
+		createdBody.StartRequested == nil || *createdBody.StartRequested || createdBody.ExecutionHistory != "none_observed" {
+		t.Fatalf("creation response did not confirm a manual non-started task with no observed history: %s", created.Body.String())
 	}
 	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
 		t.Fatalf("Tasks.AddTask calls = %d, want exactly one", got)
@@ -376,6 +384,159 @@ func TestDeploymentManualInstallationReturnsOutcomeUnknownOnSecondSavedPackage(t
 	}
 	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
 		t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+	}
+}
+
+func TestDeploymentManualInstallationReceiptDistinguishesExecutionHistory(t *testing.T) {
+	cases := []struct {
+		name           string
+		stats2JSON     string
+		wantStatus     int
+		wantState      string
+		wantSchedule   string
+		wantStartReq   bool
+		wantHistory    string
+		wantProblemErr bool
+	}{
+		{
+			name:         "clean_zero_counters",
+			stats2JSON:   `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`,
+			wantStatus:   http.StatusCreated,
+			wantState:    "created_not_started",
+			wantSchedule: "manual",
+			wantStartReq: false,
+			wantHistory:  "none_observed",
+		},
+		{
+			name:         "succeeded_past_execution",
+			stats2JSON:   `{"PxgRetVal":{"1":0,"2":0,"4":1,"8":0,"16":0,"32":0,"64":0}}`,
+			wantStatus:   http.StatusCreated,
+			wantState:    "created_with_past_execution",
+			wantSchedule: "manual",
+			wantStartReq: false,
+			wantHistory:  "observed",
+		},
+		{
+			name:         "failed_past_execution",
+			stats2JSON:   `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":1,"32":0,"64":0}}`,
+			wantStatus:   http.StatusCreated,
+			wantState:    "created_with_past_execution",
+			wantSchedule: "manual",
+			wantStartReq: false,
+			wantHistory:  "observed",
+		},
+		{
+			name:         "warning_past_execution",
+			stats2JSON:   `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":1,"16":0,"32":0,"64":0}}`,
+			wantStatus:   http.StatusCreated,
+			wantState:    "created_with_past_execution",
+			wantSchedule: "manual",
+			wantStartReq: false,
+			wantHistory:  "observed",
+		},
+		{
+			name:         "unknown_history_missing_counters",
+			stats2JSON:   `{"PxgRetVal":{"1":0,"2":0,"32":0,"64":0}}`,
+			wantStatus:   http.StatusCreated,
+			wantState:    "created_history_unknown",
+			wantSchedule: "manual",
+			wantStartReq: false,
+			wantHistory:  "unknown",
+		},
+		{
+			name:           "missing_active_counters_still_outcome_unknown",
+			stats2JSON:     `{"PxgRetVal":{"1":0,"4":0,"8":0,"16":0,"32":0,"64":0}}`,
+			wantStatus:     http.StatusBadGateway,
+			wantProblemErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newDeploymentRoundTripHTTP(t,
+				"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+			)
+			lab.stats2JSON.Store(tc.stats2JSON)
+			body := jsonBody(t, lab.input())
+
+			preview := workflowRequest(lab.h, http.MethodPost, "/v1/deployments/install/preview", body)
+			if preview.Code != http.StatusOK {
+				t.Fatalf("preview = %d: %s", preview.Code, preview.Body.String())
+			}
+			var previewBody struct {
+				ETag      string `json:"etag"`
+				CanCreate bool   `json:"can_create"`
+			}
+			if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+				t.Fatalf("decode preview: %v", err)
+			}
+			if previewBody.ETag == "" || !previewBody.CanCreate {
+				t.Fatalf("preview did not allow installation: %s", preview.Body.String())
+			}
+
+			created := deploymentRequestWithIfMatch(lab.h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+			if created.Code != tc.wantStatus {
+				t.Fatalf("create status = %d, want %d: %s", created.Code, tc.wantStatus, created.Body.String())
+			}
+			if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
+				t.Fatalf("Tasks.AddTask calls = %d, want 1", got)
+			}
+			if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+				t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+			}
+
+			if tc.wantProblemErr {
+				var problem struct {
+					Code      string `json:"code"`
+					Outcome   string `json:"outcome"`
+					Reconcile struct {
+						Method string `json:"method"`
+						Href   string `json:"href"`
+					} `json:"reconcile"`
+				}
+				if err := json.Unmarshal(created.Body.Bytes(), &problem); err != nil {
+					t.Fatalf("decode problem: %v", err)
+				}
+				if problem.Code != "outcome_unknown" || problem.Outcome != "unknown" {
+					t.Fatalf("problem code/outcome = %q/%q, want outcome_unknown/unknown: %s", problem.Code, problem.Outcome, created.Body.String())
+				}
+				taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+				if err != nil {
+					t.Fatalf("EncodeResourceRef(task): %v", err)
+				}
+				wantHref := "/v1/tasks/" + taskRef.String() + "/deployment"
+				if problem.Reconcile.Method != http.MethodGet || problem.Reconcile.Href != wantHref {
+					t.Fatalf("reconcile = %+v, want GET %s: %s", problem.Reconcile, wantHref, created.Body.String())
+				}
+				return
+			}
+
+			var receipt struct {
+				Ref              string `json:"ref"`
+				State            string `json:"state"`
+				Schedule         string `json:"schedule"`
+				StartRequested   *bool  `json:"start_requested"`
+				ExecutionHistory string `json:"execution_history"`
+			}
+			if err := json.Unmarshal(created.Body.Bytes(), &receipt); err != nil {
+				t.Fatalf("decode receipt: %v", err)
+			}
+			if receipt.Ref == "" {
+				t.Fatalf("missing ref in receipt: %s", created.Body.String())
+			}
+			if receipt.State != tc.wantState {
+				t.Errorf("state = %q, want %q: %s", receipt.State, tc.wantState, created.Body.String())
+			}
+			if receipt.Schedule != tc.wantSchedule {
+				t.Errorf("schedule = %q, want %q: %s", receipt.Schedule, tc.wantSchedule, created.Body.String())
+			}
+			if receipt.StartRequested == nil || *receipt.StartRequested != tc.wantStartReq {
+				t.Errorf("start_requested = %v, want %v: %s", receipt.StartRequested, tc.wantStartReq, created.Body.String())
+			}
+			if receipt.ExecutionHistory != tc.wantHistory {
+				t.Errorf("execution_history = %q, want %q: %s", receipt.ExecutionHistory, tc.wantHistory, created.Body.String())
+			}
+		})
 	}
 }
 

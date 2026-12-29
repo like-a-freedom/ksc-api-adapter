@@ -156,6 +156,26 @@ type ManualInstallationPreview struct {
 	ETag           string             `json:"etag"`
 }
 
+type ManualInstallationReceipt struct {
+	Ref              ResourceRef `json:"ref"`
+	State            string      `json:"state"`
+	Schedule         string      `json:"schedule"`
+	StartRequested   bool        `json:"start_requested"`
+	ExecutionHistory string      `json:"execution_history"`
+}
+
+func manualInstallationExecutionHistory(stats kscapi.TaskStatistics) (state, history string) {
+	if (stats.HasCounter("Succeeded") && stats.Succeeded > 0) ||
+		(stats.HasCounter("Failed") && stats.Failed > 0) ||
+		(stats.HasCounter("Warning") && stats.Warning > 0) {
+		return "created_with_past_execution", "observed"
+	}
+	if stats.HasCounter("Succeeded") && stats.HasCounter("Failed") && stats.HasCounter("Warning") {
+		return "created_not_started", "none_observed"
+	}
+	return "created_history_unknown", "unknown"
+}
+
 func deploymentPointer[T any](value T) *T { return &value }
 
 func deploymentUnwrap(value any) any {

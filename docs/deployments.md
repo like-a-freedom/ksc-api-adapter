@@ -64,6 +64,16 @@ Content-Type: application/json
 
 The package must have a supported, known KSC platform enum and match every selected device. Each device must have a confirmed installed Network Agent. The preview also reports `would_be_allowed` for the active write policy.
 
-Send the same body to `POST /v1/deployments/install` with the preview's strong ETag in `If-Match`. Before saving, the adapter rechecks package metadata and every selected device identity. It creates a manual schedule with no start event, selects the Network Agent transport, disables the KSC task restart flags, and then reads the saved task to verify those settings and the exact fixed target set. A successful response is `created_not_started`; a later run is a separate task action.
+Send the same body to `POST /v1/deployments/install` with the preview's strong ETag in `If-Match`. Before saving, the adapter rechecks package metadata and every selected device identity. It creates a manual schedule with no start event, selects the Network Agent transport, disables the KSC task restart flags, and then reads the saved task to verify those settings, explicit zero values for `Running`, `Scheduled`, and `Paused`, and the exact fixed target set.
+
+The `201 Created` receipt distinguishes what the adapter configured and requested from what KSC reported in execution history counters (`Succeeded`, `Failed`, `Warning`):
+
+- `schedule: "manual"`: the saved task schedule is manual with no start event.
+- `start_requested: false`: this create request sent no `RunTask`.
+- `execution_history: "none_observed"` with `state: "created_not_started"`: KSC explicitly returned `0` for `Succeeded`, `Failed`, and `Warning`.
+- `execution_history: "observed"` with `state: "created_with_past_execution"`: at least one of `Succeeded`, `Failed`, or `Warning` was returned with a value greater than `0`.
+- `execution_history: "unknown"` with `state: "created_history_unknown"`: no positive history counter was observed, and at least one of `Succeeded`, `Failed`, or `Warning` was absent or null.
+
+If any of `Running`, `Scheduled`, or `Paused` is missing, null, or greater than `0`, or if any saved setting fails verification, creation returns `502` with `outcome_unknown` and a reconcile link to `GET /v1/tasks/{ref}/deployment`. A later run is a separate task action.
 
 The `no automatic reboot` setting covers KSC task flags. It cannot guarantee that the installer itself will not request or perform a restart.

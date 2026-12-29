@@ -261,6 +261,48 @@ func TestOpenAPIContract(t *testing.T) {
 		record(http.MethodPost, "/v1/devices/{ref}/task-history", workflowRequest(h, http.MethodPost, dev, sampleTimeRange), sampleTimeRange)
 	})
 	t.Run("task run", func(t *testing.T) { exerciseTaskAndPolicyChecks(t, record) })
+	t.Run("manual installation receipts", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			stats2JSON string
+		}{
+			{
+				name:       "none_observed",
+				stats2JSON: `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`,
+			},
+			{
+				name:       "observed",
+				stats2JSON: `{"PxgRetVal":{"1":0,"2":0,"4":1,"8":0,"16":0,"32":0,"64":0}}`,
+			},
+			{
+				name:       "unknown",
+				stats2JSON: `{"PxgRetVal":{"1":0,"2":0,"32":0,"64":0}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				lab := newDeploymentRoundTripHTTP(t,
+					"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+				)
+				lab.stats2JSON.Store(tc.stats2JSON)
+				body := jsonBody(t, lab.input())
+				preview := workflowRequest(lab.h, http.MethodPost, "/v1/deployments/install/preview", body)
+				if preview.Code != http.StatusOK {
+					t.Fatalf("manual installation preview HTTP %d: %s", preview.Code, preview.Body.String())
+				}
+				var previewBody struct {
+					ETag string `json:"etag"`
+				}
+				if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil || previewBody.ETag == "" {
+					t.Fatalf("decode manual installation preview ETag: body=%s err=%v", preview.Body.String(), err)
+				}
+				created := deploymentRequestWithIfMatch(lab.h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+				if created.Code != http.StatusCreated {
+					t.Fatalf("manual installation create HTTP %d: %s", created.Code, created.Body.String())
+				}
+				record(http.MethodPost, "/v1/deployments/install", created, body)
+			})
+		}
+	})
 	t.Run("task control previews", func(t *testing.T) {
 		state := &taskControlHTTPState{running: 1, paused: 1}
 		client := newTaskControlHTTPClient(t, state)

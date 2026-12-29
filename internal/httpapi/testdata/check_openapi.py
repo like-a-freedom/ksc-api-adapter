@@ -164,6 +164,38 @@ check(schema_ref_name(request_schema("/v1/deployments/install", "post")) == "Man
       "manual installation request")
 check(schema_ref_name(operation_schema("/v1/deployments/install", "post", "201")) == "ManualInstallationCreated",
       "manual installation created response")
+manual_created = schemas["ManualInstallationCreated"]
+check(
+    set(manual_created["required"]) == {
+        "ref", "state", "schedule", "start_requested", "execution_history",
+        "operation", "outcome", "guarantee", "race",
+    },
+    "manual installation created required fields",
+)
+check(
+    manual_created["properties"]["state"]["enum"] == [
+        "created_not_started", "created_with_past_execution", "created_history_unknown",
+    ],
+    "manual installation created state enum",
+)
+check(manual_created["properties"]["schedule"]["const"] == "manual", "manual installation created schedule const")
+check(
+    manual_created["properties"]["start_requested"] == {"type": "boolean", "const": False},
+    "manual installation created start_requested const",
+)
+check(
+    manual_created["properties"]["execution_history"]["enum"] == ["none_observed", "observed", "unknown"],
+    "manual installation created execution_history enum",
+)
+manual_created_histories = {
+    case["Body"]["execution_history"]
+    for case in suite["Examples"]
+    if case["Method"] == "POST" and case["Path"] == "/v1/deployments/install" and case["Status"] == 201
+}
+check(
+    manual_created_histories == {"none_observed", "observed", "unknown"},
+    f"missing manual installation receipt contract examples: {manual_created_histories}",
+)
 check(schemas["DeploymentAssignment"]["properties"]["coverage"]["enum"] ==
       ["current_account", "exact", "truncated", "unknown"], "deployment assignment coverage values")
 check(schemas["DeploymentSchedule"]["properties"]["event_mode"]["enum"] ==

@@ -419,6 +419,117 @@ func TestDeploymentSingleInstallPackage(t *testing.T) {
 	}
 }
 
+func TestManualInstallationExecutionHistory(t *testing.T) {
+	cases := []struct {
+		name        string
+		stats       kscapi.TaskStatistics
+		wantState   string
+		wantHistory string
+	}{
+		{
+			name: "all history counters explicitly zero",
+			stats: kscapi.TaskStatistics{
+				Running: 0, Scheduled: 0, Paused: 0,
+				Succeeded: 0, Warning: 0, Failed: 0,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded", "Warning", "Failed"},
+			},
+			wantState:   "created_not_started",
+			wantHistory: "none_observed",
+		},
+		{
+			name: "succeeded positive with all counters present",
+			stats: kscapi.TaskStatistics{
+				Succeeded: 1, Warning: 0, Failed: 0,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded", "Warning", "Failed"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "failed positive with all counters present",
+			stats: kscapi.TaskStatistics{
+				Succeeded: 0, Warning: 0, Failed: 2,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded", "Warning", "Failed"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "warning positive with all counters present",
+			stats: kscapi.TaskStatistics{
+				Succeeded: 0, Warning: 1, Failed: 0,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded", "Warning", "Failed"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "succeeded positive with failed absent",
+			stats: kscapi.TaskStatistics{
+				Succeeded:         1,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "failed positive with succeeded absent",
+			stats: kscapi.TaskStatistics{
+				Failed:            1,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Failed"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "warning positive with other history counters absent",
+			stats: kscapi.TaskStatistics{
+				Warning:           1,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Warning"},
+			},
+			wantState:   "created_with_past_execution",
+			wantHistory: "observed",
+		},
+		{
+			name: "succeeded zero with failed absent",
+			stats: kscapi.TaskStatistics{
+				Succeeded:         0,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused", "Succeeded"},
+			},
+			wantState:   "created_history_unknown",
+			wantHistory: "unknown",
+		},
+		{
+			name: "all history counters omitted",
+			stats: kscapi.TaskStatistics{
+				AvailableCounters: []string{"Running", "Scheduled", "Paused"},
+			},
+			wantState:   "created_history_unknown",
+			wantHistory: "unknown",
+		},
+		{
+			name: "positive counter value ignored when counter not in AvailableCounters",
+			stats: kscapi.TaskStatistics{
+				Succeeded:         1,
+				Failed:            1,
+				Warning:           1,
+				AvailableCounters: []string{"Running", "Scheduled", "Paused"},
+			},
+			wantState:   "created_history_unknown",
+			wantHistory: "unknown",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotState, gotHistory := manualInstallationExecutionHistory(tc.stats)
+			if gotState != tc.wantState || gotHistory != tc.wantHistory {
+				t.Fatalf("manualInstallationExecutionHistory() = (%q, %q), want (%q, %q)", gotState, gotHistory, tc.wantState, tc.wantHistory)
+			}
+		})
+	}
+}
+
 func intPointer(value int) *int { return &value }
 
 func stringPointer(value string) *string { return &value }

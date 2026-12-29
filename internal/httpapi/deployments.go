@@ -171,16 +171,21 @@ func (h *Handler) serveManualInstallationCreate(w *responseWriter, r *http.Reque
 			return adapter.ParseStrongETag(preview.ETag)
 		},
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
-			ref, err := h.client.Deployments().CreateManualInstallation(ctx, body, r.Header.Get("If-Match"))
+			receipt, err := h.client.Deployments().CreateManualInstallation(ctx, body, r.Header.Get("If-Match"))
 			if err != nil {
-				if !ref.IsZero() {
+				if !receipt.Ref.IsZero() {
 					return nil, "", adapter.OutcomeUnknown, adapter.GuaranteeAccepted,
-						&adapter.ReconcileHint{Method: http.MethodGet, Href: "/v1/tasks/" + ref.String() + "/deployment"}, 0, nil
+						&adapter.ReconcileHint{Method: http.MethodGet, Href: "/v1/tasks/" + receipt.Ref.String() + "/deployment"}, 0, nil
 				}
 				return nil, "", "", "", nil, 0, err
 			}
-			return map[string]any{"ref": ref.String(), "state": "created_not_started", "schedule": "manual"}, "",
-				adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusCreated, nil
+			return map[string]any{
+				"ref":               receipt.Ref.String(),
+				"state":             receipt.State,
+				"schedule":          receipt.Schedule,
+				"start_requested":   receipt.StartRequested,
+				"execution_history": receipt.ExecutionHistory,
+			}, "", adapter.OutcomeSucceeded, adapter.GuaranteeAccepted, nil, http.StatusCreated, nil
 		},
 	})
 }

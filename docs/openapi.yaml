@@ -23154,7 +23154,7 @@ paths:
             schema: {$ref: '#/components/schemas/ManualInstallationInput'}
       responses:
         '201':
-          description: Manual task was created and remains not started
+          description: Manual task was created without a start request; state and execution_history report observed past execution counters honestly
           headers:
             Location: {required: true, schema: {type: string, pattern: '^/v1/tasks/'} }
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
@@ -24106,11 +24106,13 @@ components:
     ManualInstallationCreated:
       type: object
       additionalProperties: false
-      required: [ref, state, schedule, operation, outcome, guarantee, race]
+      required: [ref, state, schedule, start_requested, execution_history, operation, outcome, guarantee, race]
       properties:
         ref: {$ref: '#/components/schemas/TaskRef'}
-        state: {type: string, const: created_not_started}
+        state: {type: string, enum: [created_not_started, created_with_past_execution, created_history_unknown]}
         schedule: {type: string, const: manual}
+        start_requested: {type: boolean, const: false}
+        execution_history: {type: string, enum: [none_observed, observed, unknown]}
         operation: {type: string, const: deployments.install.create}
         outcome: {type: string, const: succeeded}
         guarantee: {type: string, const: accepted}
