@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: KSC API Adapter
-  version: 0.1.1
+  version: 0.2.0
   description: Standalone KSC Linux 17 service. Writes require explicit operator policy and a dedicated audit log. Device search covers direct members of the selected group by default. Set recursive to include descendants on the current server. Probes are outside this business contract.
 servers:
   - url: https://adapter.example.invalid

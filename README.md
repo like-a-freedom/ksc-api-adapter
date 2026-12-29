@@ -71,7 +71,7 @@ The local health check does not test the KSC login.
 Add the module to your Go project.
 
 ```sh
-go get github.com/like-a-freedom/ksc-api-adapter@v0.1.1
+go get github.com/like-a-freedom/ksc-api-adapter@v0.2.0
 ```
 
 Pass a [configured client](docs/public-api.md) to your application code.
