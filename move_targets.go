@@ -23,6 +23,7 @@ type MoveInspection struct {
 	Eligible       int               `json:"eligible"`
 	AlreadyInGroup int               `json:"already_in_group"`
 	Unavailable    int               `json:"unavailable"`
+	TargetETag     string            `json:"-"` // destination state observed with the inspected devices
 }
 
 // InspectMove is read-only. Re-resolve every signed identity independently of
@@ -47,6 +48,13 @@ func (d *Devices) InspectMove(ctx context.Context, target GroupRef, refs []Devic
 	}
 	defer finish()
 	b := c.budget()
+	if err = c.authorize(ctx, Intent{Operation: OpGetGroup, Impact: ImpactRead, TargetGeneration: c.generation}); err != nil {
+		return result, err
+	}
+	role, _, isChild, err := decodeGroupRef(c.key, c.generation, target)
+	if err != nil {
+		return result, err
+	}
 	id, err := c.resolveGroupID(ctx, b, trace.ID, target)
 	if err != nil {
 		return result, err
@@ -54,6 +62,34 @@ func (d *Devices) InspectMove(ctx context.Context, target GroupRef, refs []Devic
 	if err = c.authorize(ctx, Intent{Operation: OpGetGroup, Impact: ImpactRead, TargetGeneration: c.generation, RequestedGroup: new(target), ResolvedGroupID: new(id)}); err != nil {
 		return result, err
 	}
+	var knownID *int
+	knownRole := RootRole("")
+	if !isChild {
+		knownID, knownRole = new(id), role
+	}
+	roots, err := c.readGroupRootIDs(ctx, b, trace.ID, knownRole, knownID)
+	if err != nil {
+		return result, err
+	}
+	targetIsRoot := id == roots.managed || id == roots.unassigned
+	if isChild && targetIsRoot || !isChild && !targetIsRoot {
+		return result, apiError(ErrNotFound, "requested group is unavailable", nil)
+	}
+	destination, err := c.native.GetGroupDetails(ctx, b, trace.ID, id)
+	if err != nil {
+		return result, upstreamError("could not verify destination", err)
+	}
+	parentID := destination.ParentID
+	if targetIsRoot {
+		parentID = normalizedRootGroupParentID
+	} else if destination.ParentID < 0 {
+		return result, upstreamError("could not verify destination parent", kscapi.ErrMalformedResponse)
+	}
+	destinationETag, err := GroupFingerprintETag(parentID, destination.Name)
+	if err != nil {
+		return result, apiError(ErrInternalError, "could not compute target group ETag", err)
+	}
+	result.TargetETag = destinationETag.HeaderValue()
 	rows, err := c.verifiedDevices(ctx, b, trace.ID, refs, OpGetDevice, ImpactRead, DisplayName, DeviceGroupField)
 	if err != nil {
 		return result, err
@@ -66,7 +102,7 @@ func (d *Devices) InspectMove(ctx context.Context, target GroupRef, refs []Devic
 		if row.GroupID == nil || row.DisplayName == nil {
 			result.Unavailable++
 		} else {
-			group, e := groupRecordRef(c.key, c.generation, *row.GroupID)
+			group, e := groupRecordRefWithRoots(c.key, c.generation, *row.GroupID, roots)
 			if e != nil {
 				return MoveInspection{}, e
 			}

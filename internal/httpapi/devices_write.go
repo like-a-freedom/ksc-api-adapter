@@ -99,33 +99,29 @@ func (h *Handler) serveDevicesMovePreview(w *responseWriter, r *http.Request, re
 		}
 		devices[i] = ref
 	}
-	target, err := h.client.Groups().Get(r.Context(), group)
-	if err != nil {
-		h.writeOperationError(w, requestID, err)
-		return
-	}
 	current, err := h.client.Devices().InspectMove(r.Context(), group, devices)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
 		return
 	}
+	targetETag := current.TargetETag
 	for ref, expected := range body.ExpectedETags {
 		if current.ExpectedETags[ref] != expected {
 			h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrPreconditionFailed})
 			return
 		}
 	}
-	if body.ExpectedTargetETag != "" && body.ExpectedTargetETag != target.ETag {
+	if body.ExpectedTargetETag != "" && body.ExpectedTargetETag != targetETag {
 		h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrPreconditionFailed})
 		return
 	}
 	var proposed any
 	if current.Eligible == len(devices) {
-		body.ExpectedTargetETag = target.ETag
+		body.ExpectedTargetETag = targetETag
 		body.ExpectedETags = current.ExpectedETags
 		proposed = body
 	}
-	h.writePreviewCtx(r.Context(), w, requestID, desc, target.ETag, current, proposed, &current.Eligible, nil, []string{"effective_policy_changes", "inherited_task_changes"})
+	h.writePreviewCtx(r.Context(), w, requestID, desc, targetETag, current, proposed, &current.Eligible, nil, []string{"effective_policy_changes", "inherited_task_changes"})
 }
 
 func (h *Handler) validateMove(w *responseWriter, requestID string, desc adapter.OperationDescriptor, body moveDevicesBody, execute bool) bool {

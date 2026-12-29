@@ -82,6 +82,7 @@ func jsonBody(t *testing.T, data any) string {
 type moveLab struct {
 	h              *Handler
 	peer           *kscapitest.Peer
+	key            adapter.ReferenceKey
 	group          string
 	unassigned     string
 	refs           []string
@@ -127,12 +128,16 @@ func movePeer(t *testing.T) *moveLab {
 				rows = append(rows, map[string]any{"KLHST_WKS_HOSTNAME": fmt.Sprintf("host-%02d", index), "KLHST_INSTANCEID": inst, "KLHST_WKS_DN": display, "KLHST_WKS_GROUPID": group, "KLVSRV_ID": 0})
 			}
 			kscapitest.WriteChunk(t, w, rows)
+		case "/api/v1.0/HostGroup.GetHostInfo":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"host-01","KLHST_INSTANCEID":"agent","KLHST_WKS_GROUPID":11,"KLVSRV_ID":0,"KLHST_WKS_DN":"PC"}}`)
 		case "/api/v1.0/HostGroup.MoveHostsToGroup":
 			if strings.Count(string(call.Body), "host-") != 21 || strings.Contains(string(call.Body), "host-22") {
 				t.Error("wrong move scope")
 			}
 			lab.moved.Store(true)
 			writeHTTPResponse(t, w, `{}`)
+		case "/api/v1.0/UaControl.GetAssignUasAutomatically":
+			writeHTTPResponse(t, w, `{"PxgRetVal":false}`)
 		default:
 			return false
 		}
@@ -144,12 +149,56 @@ func movePeer(t *testing.T) *moveLab {
 	}
 	lab.h = h
 	lab.peer = peer
+	lab.key = key
 	lab.group = roots.Items[0].Ref.String()
 	lab.unassigned = roots.Items[1].Ref.String()
 	for i := 1; i <= 24; i++ {
 		lab.refs = append(lab.refs, makeSignedTestDeviceRef(t, key, workflowScope, fmt.Sprintf("host-%02d", i), "agent").String())
 	}
 	return lab
+}
+
+func TestAdministrationMovePreviewUsesOneRPCBudget(t *testing.T) {
+	lab := movePeer(t)
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+		TargetGeneration: workflowScope, AllowOperations: []string{"devices.move"},
+		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := adapter.NewClient(adapter.Config{
+		Endpoint: lab.peer.Endpoint(), TargetGeneration: workflowScope, ReferenceKey: lab.key, ServiceMode: true,
+		RootCAs: lab.peer.CertPool(), Credentials: func(context.Context) (adapter.Credentials, error) {
+			return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+		},
+		CapabilityPolicy: policy, Authorize: policy.Authorize,
+		Limits: adapter.Limits{MaxRPCs: 3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Delivery().UpdateAgentsAutoAssign(t.Context()); err != nil {
+		t.Fatalf("warm limited client session: %v", err)
+	}
+	t.Cleanup(func() { closeHTTPTestClient(t, client) })
+	lab.h, err = NewHandler(HandlerConfig{
+		Client: client, BearerToken: bearerCanary, MaxInFlight: 4, MaxQueue: 4,
+		Policy: policy, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(lab.peer.Calls())
+	body := moveDevicesBody{TargetGroupRef: lab.group, DeviceRefs: lab.refs[:1]}
+	w := workflowRequest(lab.h, http.MethodPost, "/v1/devices/move/preview", jsonBody(t, body))
+	calls := lab.peer.Calls()[before:]
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `"budget_exceeded"`) {
+		t.Fatalf("move preview under MaxRPCs=3 HTTP %d after %d KSC calls: %s", w.Code, len(calls), w.Body.String())
+	}
+	if len(calls) > 3 {
+		t.Fatalf("move preview used %d KSC calls under MaxRPCs=3: %+v", len(calls), calls)
+	}
 }
 
 func TestAdministrationPreviewMoveToUnassignedRoot(t *testing.T) {
@@ -184,8 +233,16 @@ func TestAdministrationPreviewMoveToUnassignedRoot(t *testing.T) {
 func TestAdministrationPreviewMove(t *testing.T) {
 	lab := movePeer(t)
 	inspect := func(n int) string {
+		findBefore := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/HostGroup.FindHosts")
+		chunkBefore := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/ChunkAccessor.GetItemsChunk")
+		releaseBefore := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/ChunkAccessor.Release")
 		input := moveDevicesBody{TargetGroupRef: lab.group, DeviceRefs: lab.refs[:n]}
 		w := workflowRequest(lab.h, "POST", "/v1/devices/move/preview", jsonBody(t, input))
+		if countHTTPCalls(lab.peer.Calls(), "/api/v1.0/HostGroup.FindHosts") != findBefore+1 ||
+			countHTTPCalls(lab.peer.Calls(), "/api/v1.0/ChunkAccessor.GetItemsChunk") != chunkBefore+1 ||
+			countHTTPCalls(lab.peer.Calls(), "/api/v1.0/ChunkAccessor.Release") != releaseBefore+1 {
+			t.Fatalf("inspection of %d devices did not use one bounded host batch", n)
+		}
 		var preview struct {
 			ETag     string
 			Affected int `json:"affected_count"`

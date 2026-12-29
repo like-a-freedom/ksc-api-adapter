@@ -98,10 +98,20 @@ func TestWorkflowMoveInspectionPreservesRequestOrderAndCurrentIdentity(t *testin
 		searchRow("host-replaced", "agent-old", 55, 0),
 	})
 	var chunkRequest string
-	c, peer := newWorkflowClient(t, key, nil, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+	authorize := func(_ context.Context, intent adapter.Intent) error {
+		if intent.Operation == adapter.OpGetDevice && intent.ResolvedGroupID != nil && (intent.RequestedDevice == nil || len(intent.Fields) != 2) {
+			return adapter.ErrPolicyDenied
+		}
+		return nil
+	}
+	c, peer := newWorkflowClient(t, key, authorize, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
 		switch call.Method {
+		case "/api/v1.0/HostGroup.GroupIdGroups":
+			writeResponse(t, w, `{"PxgRetVal":0}`)
 		case "/api/v1.0/HostGroup.GroupIdUnassigned":
 			writeResponse(t, w, `{"PxgRetVal":55}`)
+		case "/api/v1.0/HostGroup.GetGroupInfoEx":
+			writeResponse(t, w, `{"PxgRetVal":{"id":55,"parentId":-1,"name":"Unassigned","KLGRP_CHLDGRP_CNT":0,"KLGRP_CHLDHST_CNT":0}}`)
 		case "/api/v1.0/HostGroup.FindHosts":
 			writeResponse(t, w, `{"PxgRetVal":3,"strAccessor":"workflow-move-records"}`)
 		case "/api/v1.0/ChunkAccessor.GetItemsChunk":
@@ -120,7 +130,7 @@ func TestWorkflowMoveInspectionPreservesRequestOrderAndCurrentIdentity(t *testin
 	})
 	defer closeAdapterClient(t, c)
 	inspection, err := c.Devices().InspectMove(context.Background(), group, refs)
-	if err != nil || inspection.Eligible != 1 || inspection.AlreadyInGroup != 1 || inspection.Unavailable != 1 || len(inspection.Targets) != 3 || len(inspection.ExpectedETags) != 2 {
+	if err != nil || inspection.Eligible != 1 || inspection.AlreadyInGroup != 1 || inspection.Unavailable != 1 || len(inspection.Targets) != 3 || len(inspection.ExpectedETags) != 2 || inspection.TargetETag == "" {
 		t.Fatalf("move inspection=%+v err=%v", inspection, err)
 	}
 	wantStatus := []string{"eligible", "already_in_group", "unavailable"}
@@ -138,5 +148,47 @@ func TestWorkflowMoveInspectionPreservesRequestOrderAndCurrentIdentity(t *testin
 	}
 	if !strings.Contains(chunkRequest, `"nCount":3`) || count(peer.Calls(), "/api/v1.0/ChunkAccessor.Release") != 1 {
 		t.Fatalf("selected records were not read and released as one bounded set: request=%s calls=%v", chunkRequest, peer.Calls())
+	}
+}
+
+func TestWorkflowMoveInspectionRejectsUnavailableDestination(t *testing.T) {
+	key, group, refs := workflowIdentity(t, []searchFixtureRow{
+		searchRow("host-a", "agent-a", 55, 0),
+	})
+	var hostChecks int
+	c, peer := newWorkflowClient(t, key, nil, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+		switch call.Method {
+		case "/api/v1.0/HostGroup.GroupIdGroups":
+			writeResponse(t, w, `{"PxgRetVal":0}`)
+		case "/api/v1.0/HostGroup.GroupIdUnassigned":
+			writeResponse(t, w, `{"PxgRetVal":55}`)
+		case "/api/v1.0/HostGroup.FindGroups":
+			writeResponse(t, w, `{"PxgRetVal":1,"strAccessor":"children-before-delete"}`)
+		case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+			kscapitest.WriteChunk(t, w, []map[string]any{{"id": 72, "parentId": 55, "name": "Removed soon"}})
+		case "/api/v1.0/ChunkAccessor.Release":
+			writeResponse(t, w, `{}`)
+		case "/api/v1.0/HostGroup.GetHostInfo":
+			hostChecks++
+			writeResponse(t, w, workflowHostInfo("host-a", "agent-a", 10))
+		default:
+			return false
+		}
+		return true
+	})
+	defer closeAdapterClient(t, c)
+	children, err := c.Groups().Children(context.Background(), group)
+	if err != nil || len(children.Items) != 1 {
+		t.Fatalf("seed deleted child group ref: items=%d err=%v", len(children.Items), err)
+	}
+	inspection, err := c.Devices().InspectMove(context.Background(), children.Items[0].Ref, refs)
+	if err == nil || inspection.Eligible != 0 {
+		t.Fatalf("unavailable destination produced eligible inspection=%+v err=%v", inspection, err)
+	}
+	if hostChecks != 0 {
+		t.Fatalf("unavailable destination reached %d device checks", hostChecks)
+	}
+	if count(peer.Calls(), "/api/v1.0/HostGroup.GetGroupInfoEx") != 1 {
+		t.Fatalf("destination verification calls=%d, want one", count(peer.Calls(), "/api/v1.0/HostGroup.GetGroupInfoEx"))
 	}
 }
