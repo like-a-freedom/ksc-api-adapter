@@ -631,11 +631,12 @@ func (c *Client) AddExtendedSignAsync(ctx context.Context, budget *Budget, packa
 }
 
 func (c *Client) GetPackageInfoFromArchive(ctx context.Context, budget *Budget, fileID string) (map[string]jsontext.Value, error) {
-	if err := deliveryRequireNonEmpty("wstrFileId", fileID); err != nil {
+	req, err := BuildRecordNewPackage3Request(fileID, nil)
+	if err != nil {
 		return nil, err
 	}
 	var out map[string]jsontext.Value
-	err := c.CallEnvelope(ctx, budget, MethodPackagesGetPackageInfoFromArchive, map[string]any{"wstrFileId": fileID}, func(env Envelope) error {
+	err = c.CallEnvelope(ctx, budget, MethodPackagesGetPackageInfoFromArchive, req, func(env Envelope) error {
 		var derr error
 		out, derr = DecodePackageParams(env)
 		return derr
