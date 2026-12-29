@@ -43,6 +43,201 @@ def check(condition, message):
         raise ValueError(message)
 
 
+schemas = spec["components"]["schemas"]
+
+
+def operation_schema(path, method, status="200"):
+    response = resolve(spec["paths"][path][method.lower()]["responses"][status])
+    return response["content"]["application/json"]["schema"]
+
+
+def request_schema(path, method):
+    return spec["paths"][path][method.lower()]["requestBody"]["content"]["application/json"]["schema"]
+
+
+def schema_ref_name(node):
+    ref = node.get("$ref", "")
+    prefix = "#/components/schemas/"
+    return ref[len(prefix) :] if ref.startswith(prefix) else None
+
+
+# Keep the newly exercised read and conditional-write surfaces independent of
+# the broad legacy native operation schemas.
+check("TaskSummaryRead" in schemas, "missing TaskSummaryRead")
+task_summary = schemas["TaskSummaryRead"]
+check(
+    set(task_summary["required"]) == {"ID", "Name", "DisplayName", "ProductName", "Version", "CreationDate", "Raw", "etag"},
+    "task summary field names and etag",
+)
+check(task_summary["additionalProperties"] is False, "task summary must reject mis-cased fields")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}", "get")) == "TaskSummaryRead", "task detail schema")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}/stats", "get")) == "TaskStatisticsRead", "task statistics schema")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}/stats2", "get")) == "TaskStatisticsRead", "extended task statistics schema")
+task_stats = schemas["TaskStatisticsRead"]
+expected_counters = {"NotDistributed", "Running", "Succeeded", "Warning", "Failed", "Scheduled", "Paused", "NeedReboot", "CompletedPercent"}
+check(expected_counters <= set(task_stats["required"]), "task counter fields")
+check(set(task_stats["properties"]["available_counters"]["items"]["enum"]) == expected_counters, "available counter names")
+for nullable_field in ("VirtualProgress", "ErrorReasons"):
+    nullable = task_stats["properties"][nullable_field]
+    variants = nullable.get("anyOf", [])
+    check("null" in nullable.get("type", []) or any(v.get("type") == "null" for v in variants),
+          f"{nullable_field} may be null")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}/group", "get")) == "TaskGroupRead", "task group schema")
+
+device_tasks = schemas["DeviceTaskList"]
+check(device_tasks["additionalProperties"] is False and set(device_tasks["required"]) == {"items", "refs"}, "device task list fields")
+check(device_tasks["properties"]["items"]["items"].get("type") == "string", "native task IDs remain strings")
+check(schema_ref_name(device_tasks["properties"]["refs"]["items"]) == "TaskRef", "device task refs")
+
+device_tags_path = spec["paths"]["/v1/devices/{ref}/tags"]
+check(schema_ref_name(operation_schema("/v1/devices/{ref}/tags", "get")) == "DeviceTagsState", "device tags state schema")
+check(schema_ref_name(request_schema("/v1/devices/{ref}/tags", "patch")) == "SetDeviceTagRequest", "device tag request schema")
+check(schema_ref_name(operation_schema("/v1/devices/{ref}/tags", "patch")) == "SetDeviceTagOutcome", "device tag outcome schema")
+check(schema_ref_name(request_schema("/v1/devices/{ref}/tags/preview", "patch")) == "SetDeviceTagRequest", "device tag preview request")
+check(schema_ref_name(operation_schema("/v1/devices/{ref}/tags/preview", "patch")) == "DeviceTagPreview", "device tag preview schema")
+for method in ("get", "patch"):
+    etag = resolve(device_tags_path[method]["responses"]["200"]["headers"]["ETag"])
+    check(etag["required"] is True, f"device tags {method} ETag header")
+check(any(p.get("$ref") == "#/components/parameters/IfMatchRequired" for p in device_tags_path["patch"]["parameters"]), "device tag required If-Match")
+check({"412", "428"} <= device_tags_path["patch"]["responses"].keys(), "device tag precondition responses")
+
+tag_list_schema = operation_schema("/v1/tags", "get")
+check(schema_ref_name(tag_list_schema) == "TagList", "tag list schema")
+check(schemas["TagList"]["type"] == "object" and schemas["TagList"]["required"] == ["items"], "tag list envelope")
+check(schemas["TagList"]["properties"]["items"] == {"type": "array", "items": {"type": "string"}}, "tag list values")
+move_rule_schema = schemas["MoveRuleList"]
+check(move_rule_schema["type"] == "object" and move_rule_schema["required"] == ["items"], "move rule list envelope")
+check(move_rule_schema["properties"]["items"]["type"] == "array"
+      and schema_ref_name(move_rule_schema["properties"]["items"]["items"]) == "MoveRuleItem", "move rule list values")
+check("ID" in schemas["MoveRuleItem"]["properties"] and "Name" in schemas["MoveRuleItem"]["properties"], "move rule field names")
+
+task_control_previews = ("suspend", "resume", "cancel")
+for action in task_control_previews:
+    path = f"/v1/tasks/{{ref}}/{action}/preview"
+    request = spec["paths"][path]["post"]["requestBody"]
+    check(request.get("required") is False, f"{action} preview accepts no body")
+    check(schema_ref_name(request["content"]["application/json"]["schema"]) == "EmptyRequest", f"{action} preview accepts empty JSON")
+    check(schema_ref_name(operation_schema(path, "post")) == "Preview", f"{action} preview response")
+
+required_new_routes = {
+    "/v1/groups/{ref}/policy-assignments",
+    "/v1/groups/{ref}/policy-assignments/effective",
+    "/v1/packages/{ref}/deployment",
+    "/v1/policies/{ref}/profile-summaries",
+    "/v1/tasks/{ref}/deployment",
+    "/v1/tasks/{ref}/deployment/run",
+    "/v1/tasks/{ref}/deployment/run/preview",
+    "/v1/deployments/install",
+    "/v1/deployments/install/preview",
+}
+check(required_new_routes <= set(spec["paths"]), "missing administration workflow paths")
+for path in ("/v1/groups/{ref}/policy-assignments", "/v1/groups/{ref}/policy-assignments/effective"):
+    check(schema_ref_name(operation_schema(path, "get")) == "PolicyAssignmentList", f"{path} response")
+check(schema_ref_name(operation_schema("/v1/policies/{ref}/profile-summaries", "get")) == "PolicyProfileSummaryList",
+      "policy profile summaries response")
+check(schema_ref_name(operation_schema("/v1/packages/{ref}/deployment", "get")) == "DeploymentPackage",
+      "deployment package response")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}/deployment", "get")) == "TaskDeployment",
+      "task deployment response")
+check(schema_ref_name(operation_schema("/v1/tasks/{ref}/deployment/run/preview", "post")) == "DeploymentRunPreview",
+      "deployment run preview response")
+check(schema_ref_name(request_schema("/v1/tasks/{ref}/deployment/run/preview", "post")) == "DeploymentRunInput",
+      "deployment run preview request")
+run_path = spec["paths"]["/v1/tasks/{ref}/deployment/run"]["post"]
+check(schema_ref_name(request_schema("/v1/tasks/{ref}/deployment/run", "post")) == "DeploymentRunInput",
+      "deployment run request")
+check(any(p.get("$ref") == "#/components/parameters/IfMatchRequired" for p in run_path["parameters"]),
+      "deployment run required If-Match")
+check(schema_ref_name(operation_schema("/v1/deployments/install/preview", "post")) == "ManualInstallationPreview",
+      "manual installation preview response")
+check(schema_ref_name(request_schema("/v1/deployments/install", "post")) == "ManualInstallationInput",
+      "manual installation request")
+check(schema_ref_name(operation_schema("/v1/deployments/install", "post", "201")) == "ManualInstallationCreated",
+      "manual installation created response")
+check(schemas["DeploymentAssignment"]["properties"]["coverage"]["enum"] ==
+      ["current_account", "exact", "truncated", "unknown"], "deployment assignment coverage values")
+check(schemas["DeploymentSchedule"]["properties"]["event_mode"]["enum"] ==
+      ["none", "event", "unavailable", "unknown"], "deployment event mode values")
+check(schemas["DeploymentReboot"]["properties"]["task_policy"]["enum"] ==
+      ["immediate", "prompt", "forced", "none", "unknown"], "deployment reboot policy values")
+check(set(schemas["DeploymentTaskStatus"]["properties"]["available_counters"]["items"]["enum"]) == expected_counters,
+      "deployment available task counters")
+children = spec["paths"]["/v1/groups/{ref}/children"]["get"]
+children_params = {p["name"]: p for p in children["parameters"] if p.get("in") == "query"}
+check(set(children_params) == {"limit", "offset"}, "group children page parameters")
+check(children_params["limit"]["schema"]["minimum"] == 1 and children_params["limit"]["schema"]["maximum"] == 100,
+      "group children limit bounds")
+check(children_params["offset"]["schema"]["minimum"] == 0 and children_params["offset"]["schema"]["maximum"] == 99999,
+      "group children offset bounds")
+
+check(schema_ref_name(operation_schema("/v1/packages/{ref}", "get")) == "PackageInfoRead", "package info schema")
+check("etag" in schemas["PackageInfoRead"]["required"], "package info etag")
+check(schema_ref_name(operation_schema("/v1/packages/{ref}/info2", "get")) == "PackageInfo2Read", "package info2 schema")
+check(schema_ref_name(operation_schema("/v1/packages/{ref}/reboot-options", "get")) == "PackageRebootOptions", "package reboot options schema")
+check(schema_ref_name(operation_schema("/v1/policies/{ref}", "get")) == "PolicyRead", "policy detail schema")
+check({"ID", "DisplayName", "Product", "Version", "GroupID", "HasGroupID", "Created", "Modified", "Active", "HasActive", "Raw", "etag"} <= set(schemas["PolicyRead"]["properties"]), "policy field names")
+
+license_path = spec["paths"]["/v1/licenses/search"]["post"]
+license_request = schemas["LicenseSearchRequest"]
+check(schema_ref_name(request_schema("/v1/licenses/search", "post")) == "LicenseSearchRequest", "license search request schema")
+check(schema_ref_name(operation_schema("/v1/licenses/search", "post")) == "LicenseSearchPage", "license search response schema")
+check(validator(license_request).is_valid({"view": "hosts", "license_ref": "key_1_opaque", "limit": 10}), "license hosts request")
+check(not validator(license_request).is_valid({"license_ref": "key_1_opaque"}), "license_ref requires hosts view")
+check(not validator(license_request).is_valid({"view": "hosts"}), "hosts view requires license_ref")
+license_host = schemas["LicenseHostObservation"]
+check({"record_ref", "group_ref"} <= set(license_host["required"]), "license host refs")
+check({"current", "display_name", "expiration", "group_name", "group_ref", "installed_at", "pending_subscription", "product", "record_ref", "version"} <= set(license_host["properties"]), "license host fields")
+check(not ({"host_id", "group_id", "serial", "serial_number", "activation_code", "key_data"} & set(license_host["properties"])), "license host response excludes native and key identifiers")
+license_examples = [case for case in suite["Examples"] if case["Path"] == "/v1/licenses/search" and case["Status"] == 200]
+normal_license_items = [case["Body"]["items"][0] for case in license_examples
+                        if "view" not in case["Request"] and case["Body"].get("items")]
+check(any(item.get("subscription") is False and "subscription_end" not in item
+          for item in normal_license_items), "non-subscription defaults are omitted")
+check(any(item.get("subscription") is True and item.get("subscription_end_type") == 2
+          and item.get("subscription_state") == 0 and "subscription_end" in item
+          for item in normal_license_items), "limited active subscription end is retained")
+check(any(item.get("subscription_end_type") == 1 and "subscription_end" not in item
+          for item in normal_license_items), "unlimited subscription end is omitted")
+check(any(item.get("subscription_end_type") == 0 and "subscription_end" not in item
+          for item in normal_license_items), "undefined subscription end is omitted")
+check(any(item.get("subscription_state") == 1 and "subscription_end" not in item
+          for item in normal_license_items), "paused subscription end is omitted")
+check("synthetic-serial-fixture" not in json.dumps(license_examples), "license selector exposes serial data")
+
+preview_sample = {"operation": "example", "would_be_allowed": False, "blast_radius": "target", "proposed": {"display_name": "Desk"}}
+check(validator(schemas["Preview"]).is_valid(preview_sample), "a denied preview may include proposed")
+
+remove_host = spec["paths"]["/v1/devices/{ref}/host"]["delete"]
+check(schema_ref_name(request_schema("/v1/devices/{ref}/host", "delete")) == "RemoveHostRequest", "remove host request schema")
+check(schema_ref_name(operation_schema("/v1/devices/{ref}/host", "delete")) == "RemoveHostOutcome", "remove host outcome schema")
+check(any(p.get("$ref") == "#/components/parameters/IfMatchRequired" for p in remove_host["parameters"]), "remove host required If-Match")
+check(resolve(spec["components"]["parameters"]["IfMatchRequired"])["required"] is True, "If-Match required parameter")
+check({"412", "428"} <= remove_host["responses"].keys(), "remove host precondition responses")
+remove_ref = next(p for p in spec["paths"]["/v1/devices/{ref}/host"]["parameters"] if p.get("in") == "path")
+check(schema_ref_name(remove_ref["schema"]) == "DeviceRef", "remove host device ref")
+check(schemas["RemoveHostRequest"]["required"] == ["host_name"], "remove host requires host_name")
+
+device_fields = schemas["DeviceFields"]
+check(device_fields["maxItems"] == 16 and {"os_version", "info_updated_at"} <= set(device_fields["items"]["enum"]), "OS device field selection")
+device_schema = schemas["Device"]
+check({"os_version", "info_updated_at"} <= set(device_schema["properties"]), "OS detail fields")
+check({"os_version", "info_updated_at"} <= {field for choice in device_schema["anyOf"] for field in choice.get("required", [])}, "OS detail projection alternatives")
+issue_fields = set(device_schema["properties"]["issues"]["items"]["properties"]["field"]["enum"])
+check({"os_version", "info_updated_at"} <= issue_fields and device_schema["properties"]["issues"]["maxItems"] == 16, "OS field issues")
+filter_fields = set(schemas["DeviceFilter"]["properties"]["field"]["enum"])
+check(not ({"os_version", "info_updated_at"} & filter_fields), "OS metadata is selectable but not filterable")
+
+manifest_path = Path(sys.argv[1]).with_name("coverage-manifest.json")
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+manifest_methods = {row["qualified_name"]: row for row in manifest["methods"]}
+for method in ("HostGroup.GetHostInfo", "HostTagsApi.GetHostTags", "ListTags.GetAllTags", "ListTags.SetTags"):
+    row = manifest_methods[method]
+    check("devices.tags.set" in row["descriptor_ids"], f"coverage mapping for {method}")
+task_group_calls = {
+    "tasks.get", "tasks.stats.get", "tasks.stats2.get", "tasks.results.list", "tasks.events.list", "tasks.group.get"
+}
+check(task_group_calls <= set(manifest_methods["Tasks.GetTaskGroup"]["descriptor_ids"]), "task group access recheck mapping")
+
 methods = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 operations = {
     f"{method.upper()} {path}": op["operationId"]
@@ -82,6 +277,30 @@ for key in operations:
               and params["nVServerId"]["schema"]["default"] == -1, "certificate selectors")
     elif path == "/v1/devices/{ref}/products":
         check({p["name"] for p in op["parameters"]} == {"view", "limit", "offset"}, "product selectors")
+    elif method == "GET" and path == "/v1/groups/{ref}/children":
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"limit", "offset"}, "group children selectors")
+        check(params["limit"]["schema"]["minimum"] == 1 and params["limit"]["schema"]["maximum"] == 100,
+              "group children limit bounds")
+        check(params["offset"]["schema"]["minimum"] == 0 and params["offset"]["schema"]["maximum"] == 99999,
+              "group children offset bounds")
+    elif method == "GET" and path == "/v1/policies/{ref}/profile-summaries":
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"revision"} and params["revision"]["schema"]["minimum"] == 0,
+              "profile summary revision selector")
+    elif method == "GET" and path == "/v1/policies/{ref}/contents":
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"revision", "view"} and params["revision"]["schema"]["minimum"] == 0,
+              "policy contents selectors")
+        check(params["view"]["schema"]["enum"] == ["network-agent-reporting-period"], "policy contents view")
+    elif method == "GET" and path in ("/v1/policies/{ref}/profiles/{name}", "/v1/policies/{ref}/profiles/{name}/settings"):
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"revision", "view"} and params["revision"]["schema"]["minimum"] == 0,
+              "policy profile selectors")
+    elif method == "GET" and path == "/v1/policies/{ref}/effective-contents":
+        params = {p["name"]: p for p in op["parameters"]}
+        check(set(params) == {"device_ref", "host_id", "view"}, "effective policy selectors")
+        check(schema_ref_name(params["device_ref"]["schema"]) == "DeviceRef", "effective policy device reference")
     elif path in ("/v1/licenses/limited-mode", "/v1/licenses/total-count", "/v1/licenses/free-count"):
         param, = op["parameters"]
         check(param["in"] == "query" and param["name"] == "functionality"
@@ -106,7 +325,7 @@ for key in operations:
         else:
             check(not query, "unexpected device mutation query")
     else:
-        check(all(p.get("$ref") in {"#/components/parameters/IfMatch", "#/components/parameters/PreferWait"}
+        check(all(p.get("$ref") in {"#/components/parameters/IfMatch", "#/components/parameters/IfMatchRequired", "#/components/parameters/PreferWait"}
                   for p in op.get("parameters", [])), f"unexpected parameters on {key}")
     if method == "POST":
         expected |= {"413", "415"}
@@ -162,6 +381,18 @@ for case in suite["Examples"]:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
     elif status == 200 and path == "/v1/devices/{ref}/products":
         check("items" in body, "missing products")
+    elif status == 200 and method == "GET" and path in {
+        "/v1/devices/{ref}/tasks",
+        "/v1/devices/{ref}/tags",
+        "/v1/tags",
+        "/v1/move-rules",
+        "/v1/groups/{ref}/policy-assignments",
+        "/v1/groups/{ref}/policy-assignments/effective",
+        "/v1/policies/{ref}/profile-summaries",
+    }:
+        check("items" in body, f"missing items for {path}")
+    elif status == 200 and path == "/v1/groups/{ref}/children":
+        check("items" in body and "offset" in body and "has_more" in body, "incomplete group children page")
     elif status == 200 and path.startswith("/v1/update-agents"):
         check("items" in body, "missing point data")
     elif status == 200 and path == "/v1/topology/servers/{ref}":
@@ -170,10 +401,13 @@ for case in suite["Examples"]:
         current = body["current"]
         check(body["affected_count"] == current["eligible"], "move scope")
         check(("proposed" in body) == (current["eligible"] == len(current["targets"])), "partial move draft")
-    elif status < 400:
+    elif status < 400 and f"{method} {path}" in suite["Writes"] and not operations[f"{method} {path}"].startswith("preview"):
         check(body["operation"] and body["outcome"] and body["guarantee"], "incomplete write result")
+    elif status < 400:
+        pass
     else:
-        check(body["status"] == status, "incorrect problem status")
+        check("status" in body and body["status"] == status,
+              f"incorrect problem status for {method} {path} HTTP {status}: {body}")
         check(body["type"] == "urn:ksc-api-adapter:problem:" + body["code"], "incorrect problem type")
         check(body["request_id"] == headers["x-request-id"], "incorrect request ID")
     if status == 405:

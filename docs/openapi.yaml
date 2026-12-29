@@ -624,10 +624,19 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/GroupAnyRef'}
     get:
       operationId: listGroupChildren
       summary: List bounded direct child groups
+      description: Each request reads a new ordered window. Omitted limit defaults to min(100, max_rows). A supplied limit must be between 1 and min(100, max_rows). offset is between 0 and 99999.
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 99999, default: 0}
+        - name: limit
+          in: query
+          description: Must be between 1 and min(100, max_rows); values outside that range are rejected.
+          schema: {type: integer, minimum: 1, maximum: 100}
       responses:
         '200':
           headers:
@@ -660,7 +669,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TagList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -906,7 +915,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/DeviceRef'}
     get:
       operationId: getDeviceTags
       summary: Read tags for a verified existing device
@@ -914,11 +923,12 @@ paths:
         '200':
           description: Device tags
           headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/DeviceTagsState'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -929,6 +939,77 @@ paths:
         '502': {$ref: '#/components/responses/Failure'}
         '503': {$ref: '#/components/responses/Failure'}
         '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+    patch:
+      operationId: setDeviceTag
+      summary: Add or remove one existing tag from a verified device
+      parameters:
+        - {$ref: '#/components/parameters/IfMatchRequired'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetDeviceTagRequest'}
+      responses:
+        '200':
+          description: Confirmed tag membership
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SetDeviceTagOutcome'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '412': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '428': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/devices/{ref}/tags/preview:
+    parameters:
+      - {name: ref, in: path, required: true, schema: {$ref: '#/components/schemas/DeviceRef'}}
+    patch:
+      operationId: previewSetDeviceTag
+      summary: Preview one existing device tag change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetDeviceTagRequest'}
+      responses:
+        '200':
+          description: Current tags and the side-effect-free proposal
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceTagPreview'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
   /v1/tag-rules:
     get:
@@ -1109,7 +1190,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/MoveRuleList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2141,7 +2222,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     get:
       operationId: getTask
       summary: Read task summary
@@ -2154,7 +2235,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskSummaryRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2265,7 +2346,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     get:
       operationId: getTaskStats
       summary: Read task statistics
@@ -2277,7 +2358,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskStatisticsRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2294,7 +2375,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     get:
       operationId: getTaskGroup
       summary: Read task owning group ID
@@ -2306,7 +2387,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskGroupRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2459,10 +2540,15 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: previewSuspendTask
       summary: Preview suspending a task
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
       responses:
         '200':
           description: Preview
@@ -2471,7 +2557,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/Preview'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2527,10 +2613,15 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: previewResumeTask
       summary: Preview resuming a task
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
       responses:
         '200':
           description: Preview
@@ -2539,7 +2630,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/Preview'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2595,10 +2686,15 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: previewCancelTask
       summary: Preview canceling a task
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
       responses:
         '200':
           description: Preview
@@ -2607,7 +2703,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/Preview'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2740,7 +2836,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PolicyRef'}
     get:
       operationId: getPolicy
       summary: Read one policy
@@ -2753,7 +2849,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -3989,7 +4085,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PackageRef'}
     get:
       operationId: getPackageInfo
       summary: Get installation package details
@@ -4001,7 +4097,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PackageInfoRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -4047,7 +4143,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PackageRef'}
     get:
       operationId: getPackageInfo2
       summary: Get installation package details (v2)
@@ -4059,7 +4155,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PackageInfo2Read'}
         '401':
           {$ref: '#/components/responses/Unauthorized'}
         '403':
@@ -7683,7 +7779,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     get:
       operationId: getTaskStats2
       summary: Read extended task statistics
@@ -7695,7 +7791,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/TaskStatisticsRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -8139,7 +8235,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/DeviceRef'}
     get:
       operationId: listDeviceTasks
       summary: List tasks of a device
@@ -8436,10 +8532,19 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PolicyRef'}
     get:
       operationId: getPolicyContents
-      summary: Read policy contents handle
+      summary: Read native policy contents or a documented scalar setting
+      parameters:
+        - name: view
+          in: query
+          description: The network-agent-reporting-period view returns a typed observation. Other values are rejected.
+          schema: {type: string, enum: [network-agent-reporting-period]}
+        - name: revision
+          in: query
+          description: Nonnegative revision; the typed view requires a positive value.
+          schema: {type: integer, format: int64, minimum: 0}
       responses:
         '200':
           description: Read policy contents handle
@@ -8448,7 +8553,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyContentsRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -8633,7 +8738,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PolicyRef'}
       - name: name
         in: path
         required: true
@@ -8641,6 +8746,14 @@ paths:
     get:
       operationId: getPolicyProfile
       summary: Read one policy profile
+      parameters:
+        - name: view
+          in: query
+          schema: {type: string, enum: [summary]}
+        - name: revision
+          in: query
+          description: Omit or pass zero for the current revision; a positive value selects an explicit revision.
+          schema: {type: integer, format: int64, minimum: 0}
       responses:
         '200':
           description: Read one policy profile
@@ -8649,7 +8762,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyProfileRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -8744,7 +8857,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PolicyRef'}
       - name: name
         in: path
         required: true
@@ -8752,6 +8865,14 @@ paths:
     get:
       operationId: getPolicyProfileSettings
       summary: Read policy profile settings
+      parameters:
+        - name: view
+          in: query
+          schema: {type: string, enum: [network-agent-reporting-period]}
+        - name: revision
+          in: query
+          description: Omit or pass zero for the current revision; a positive value selects an explicit revision.
+          schema: {type: integer, format: int64, minimum: 0}
       responses:
         '200':
           description: Read policy profile settings
@@ -8760,7 +8881,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyProfileSettingsRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -8838,10 +8959,23 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PolicyRef'}
     get:
       operationId: getEffectivePolicyContents
       summary: Read effective policy contents
+      parameters:
+        - name: view
+          in: query
+          description: The typed view reports server-calculated and stored host values, and marks device-reported state unknown.
+          schema: {type: string, enum: [network-agent-reporting-period]}
+        - name: device_ref
+          in: query
+          description: Required when view is network-agent-reporting-period.
+          schema: {$ref: '#/components/schemas/DeviceRef'}
+        - name: host_id
+          in: query
+          description: Legacy selector used when view is omitted.
+          schema: {type: string}
       responses:
         '200':
           description: Read effective policy contents
@@ -8850,7 +8984,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyEffectiveContentsRead'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -11146,7 +11280,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/PackageRef'}
     get:
       operationId: getRebootOptionsEx
       summary: PackagesApi.GetRebootOptionsEx
@@ -11158,7 +11292,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PackageRebootOptions'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -12397,7 +12531,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/DeviceRef'}
     get:
       operationId: getUpdateAgentsDisplayInfoForHost
       summary: UaControl.GetUpdateAgentsDisplayInfoForHost
@@ -21226,15 +21360,17 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/DeviceRef'}
     delete:
       operationId: removeHost
-      summary: removeHost
+      summary: Remove one device only after matching ref, host_name, and If-Match
+      parameters:
+        - {$ref: '#/components/parameters/IfMatchRequired'}
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: true}
+            schema: {$ref: '#/components/schemas/RemoveHostRequest'}
       responses:
         '200':
           description: removeHost
@@ -21243,9 +21379,11 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/RemoveHostOutcome'}
         '400': {$ref: '#/components/responses/Failure'}
         '409': {$ref: '#/components/responses/Failure'}
+        '412': {$ref: '#/components/responses/Failure'}
+        '428': {$ref: '#/components/responses/Failure'}
         '413': {$ref: '#/components/responses/Failure'}
         '415': {$ref: '#/components/responses/Failure'}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -22682,8 +22820,8 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/PageRequest'}
-      description: Each page opens and releases a forward iterator. Large offsets can exhaust the request budget. Fields are observations for the reported license record.
+            schema: {$ref: '#/components/schemas/LicenseSearchRequest'}
+      description: Each page opens and releases a forward iterator. Large offsets can exhaust the request budget. The hosts view accepts only a current license ref from a normal search result and rechecks the selected row before reading assignments.
       responses:
         '200':
           description: Read KSC license capacity and expiration observations
@@ -22692,7 +22830,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/LicenseObservationPage'}
+              schema: {$ref: '#/components/schemas/LicenseSearchPage'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -22738,6 +22876,309 @@ paths:
         '413': {$ref: '#/components/responses/Failure'}
         '415': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
+  /v1/groups/{ref}/policy-assignments:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/GroupAnyRef'}
+    get:
+      operationId: listGroupPolicyAssignments
+      summary: List direct policy assignments for a group
+      responses:
+        '200':
+          description: Direct policy assignments
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyAssignmentList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/groups/{ref}/policy-assignments/effective:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/GroupAnyRef'}
+    get:
+      operationId: listEffectiveGroupPolicyAssignments
+      summary: List effective policy assignments for a group
+      responses:
+        '200':
+          description: Effective policy assignments
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyAssignmentList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/packages/{ref}/deployment:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/PackageRef'}
+    get:
+      operationId: getDeploymentPackage
+      summary: Read verified deployment package metadata
+      responses:
+        '200':
+          description: Deployment package projection and ETag
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentPackage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/policies/{ref}/profile-summaries:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/PolicyRef'}
+    get:
+      operationId: listPolicyProfileSummaries
+      summary: List bounded profile summaries for one policy
+      parameters:
+        - name: revision
+          in: query
+          description: Omit or pass zero for the current revision; a positive value selects an explicit revision.
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          description: Profile summaries
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyProfileSummaryList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/{ref}/deployment:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/TaskRef'}
+    get:
+      operationId: getTaskDeployment
+      summary: Read deployment task configuration, assignment, schedule and current counters
+      responses:
+        '200':
+          description: Deployment task projection and configuration ETag
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskDeployment'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/{ref}/deployment/run/preview:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/TaskRef'}
+    post:
+      operationId: previewRunDeploymentTask
+      summary: Preview running an existing deployment task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentRunInput'}
+      responses:
+        '200':
+          description: Read-only task-run assessment
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentRunPreview'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/{ref}/deployment/run:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/TaskRef'}
+    post:
+      operationId: runDeploymentTask
+      summary: Start an existing deployment task after a fresh configuration check
+      parameters:
+        - {$ref: '#/components/parameters/IfMatchRequired'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentRunInput'}
+      responses:
+        '202':
+          description: KSC accepted the task launch
+          headers:
+            Location: {required: true, schema: {type: string, pattern: '^/v1/tasks/'} }
+            Retry-After: {required: true, schema: {type: integer, minimum: 1}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcceptedOperation'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '412': {$ref: '#/components/responses/Failure'}
+        '428': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/deployments/install/preview:
+    post:
+      operationId: previewCreateManualInstallation
+      summary: Preview a manual installation task for selected devices
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManualInstallationInput'}
+      responses:
+        '200':
+          description: Read-only manual installation assessment
+          headers:
+            ETag: {required: true, schema: {type: string, minLength: 3}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManualInstallationPreview'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/deployments/install:
+    post:
+      operationId: createManualInstallation
+      summary: Create a manual installation task without starting it
+      parameters:
+        - {$ref: '#/components/parameters/IfMatchRequired'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManualInstallationInput'}
+      responses:
+        '201':
+          description: Manual task was created and remains not started
+          headers:
+            Location: {required: true, schema: {type: string, pattern: '^/v1/tasks/'} }
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManualInstallationCreated'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '412': {$ref: '#/components/responses/Failure'}
+        '428': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     OperatorToken:
@@ -22749,7 +23190,13 @@ components:
       name: If-Match
       in: header
       description: One strong ETag from the current representation. Required when configured for this impact.
-      schema: {type: string}
+      schema: {$ref: '#/components/schemas/DeviceRef'}
+    IfMatchRequired:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag from the current representation. Required for this conditional write.
+      schema: {type: string, minLength: 3}
     PreferWait:
       name: Prefer
       in: header
@@ -22811,6 +23258,19 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    Warning:
+      type: object
+      additionalProperties: false
+      required: [Code, Title, RequestID, Recovery]
+      properties:
+        Code: {type: string}
+        Title: {type: string}
+        RequestID: {type: string}
+        Recovery: {type: string}
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
     MovePreview:
       allOf:
         - {$ref: '#/components/schemas/Preview'}
@@ -22930,6 +23390,26 @@ components:
           required: [items]
           properties:
             items: {type: object, additionalProperties: true}
+    LicenseRef:
+      type: string
+      maxLength: 1024
+      pattern: '^key_1_[A-Za-z0-9_-]+$'
+      description: Opaque, non-reversible, generation-scoped selector returned by license search. Preserve it unchanged for the hosts view.
+    LicenseSearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        view: {type: string, enum: [hosts]}
+        license_ref: {$ref: '#/components/schemas/LicenseRef'}
+        limit: {$ref: '#/components/schemas/QueryLimit'}
+        offset: {$ref: '#/components/schemas/QueryOffset'}
+      if: {required: [view], properties: {view: {const: hosts}}}
+      then: {required: [license_ref]}
+      else: {not: {required: [license_ref]}}
+    LicenseSearchPage:
+      oneOf:
+        - {$ref: '#/components/schemas/LicenseObservationPage'}
+        - {$ref: '#/components/schemas/LicenseHostObservationPage'}
     LicenseObservationPage:
       type: object
       additionalProperties: false
@@ -22958,8 +23438,9 @@ components:
     LicenseObservation:
       type: object
       additionalProperties: false
-      minProperties: 1
+      required: [ref]
       properties:
+        ref: {$ref: '#/components/schemas/LicenseRef'}
         application_id: {type: integer}
         product: {type: string}
         suite_id: {type: integer}
@@ -22969,10 +23450,46 @@ components:
         installed_on_server: {type: boolean}
         limit_date: {type: string, format: date-time}
         nearest_expiration: {type: string, format: date-time}
-        subscription: {type: boolean}
-        subscription_end: {type: string, format: date-time}
+        subscription: {type: boolean, description: Reports whether KSC marks this record as a subscription. Native default subscription metadata is omitted when false.}
+        subscription_end:
+          type: string
+          format: date-time
+          description: Present only for a limited subscription in an eligible non-paused state. Omitted for non-subscription, undefined, unlimited, or paused records.
         subscription_end_type: {type: integer}
         subscription_state: {type: integer}
+    LicenseHostObservationPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/LicenseHostObservation'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    LicenseHostObservation:
+      type: object
+      additionalProperties: false
+      required: [record_ref, group_ref]
+      properties:
+        record_ref: {$ref: '#/components/schemas/HostRecordRef'}
+        group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+        display_name: {type: string}
+        group_name: {type: string}
+        current: {type: boolean}
+        expiration: {type: string, format: date-time}
+        installed_at: {type: string, format: date-time}
+        product: {type: string}
+        version: {type: string}
+        pending_subscription: {type: boolean}
     PointObservation:
       type: object
       properties:
@@ -23027,6 +23544,7 @@ components:
     SoftwareRef:
       type: string
       pattern: '^sw_1_'
+      maxLength: 1024
       description: KSC inventory product reference. Not an installation package.
     SoftwareQuery:
       type: object
@@ -23204,6 +23722,399 @@ components:
         assignment: {type: string, enum: [group, selection, secondary_servers, server, devices, unknown]}
         include_secondary: {type: boolean}
         failed: {type: integer, minimum: 0}
+    TaskSummaryRead:
+      type: object
+      additionalProperties: false
+      required: [ID, Name, DisplayName, ProductName, Version, CreationDate, Raw, etag]
+      properties:
+        ID: {type: string}
+        Name: {type: string}
+        DisplayName: {type: string}
+        ProductName: {type: string}
+        Version: {type: string}
+        CreationDate: {type: [string, 'null'], format: date-time}
+        Raw: {type: object, additionalProperties: true}
+        etag: {type: string, minLength: 3}
+    TaskStatisticsRead:
+      type: object
+      additionalProperties: false
+      required: [NotDistributed, Running, Succeeded, Warning, Failed, Scheduled, Paused, NeedReboot, CompletedPercent, VirtualProgress, ErrorReasons, available_counters]
+      properties:
+        NotDistributed: {type: integer, format: int64, minimum: 0}
+        Running: {type: integer, format: int64, minimum: 0}
+        Succeeded: {type: integer, format: int64, minimum: 0}
+        Warning: {type: integer, format: int64, minimum: 0}
+        Failed: {type: integer, format: int64, minimum: 0}
+        Scheduled: {type: integer, format: int64, minimum: 0}
+        Paused: {type: integer, format: int64, minimum: 0}
+        NeedReboot: {type: integer, format: int64, minimum: 0}
+        CompletedPercent: {type: integer, format: int64, minimum: 0, maximum: 100}
+        VirtualProgress: {type: [boolean, 'null']}
+        ErrorReasons:
+          anyOf:
+            - {type: object, additionalProperties: {type: integer, format: int64, minimum: 0}}
+            - {type: 'null'}
+        available_counters:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [NotDistributed, Running, Succeeded, Warning, Failed, Scheduled, Paused, NeedReboot, CompletedPercent]}
+    TaskGroupRead:
+      type: object
+      additionalProperties: false
+      required: [group_id]
+      properties:
+        group_id: {type: integer, format: int64}
+    TagList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {type: string}}
+    MoveRuleList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/MoveRuleItem'}}
+    MoveRuleItem:
+      type: object
+      additionalProperties: true
+      properties:
+        ID: {type: [integer, 'null']}
+        GroupID: {type: [integer, 'null']}
+        Name: {type: [string, 'null']}
+        Enabled: {type: [boolean, 'null']}
+        AutoDelete: {type: [boolean, 'null']}
+        Options: {type: [integer, 'null']}
+        Type: {type: [integer, 'null']}
+        Query: {type: [string, 'null']}
+        Custom: {}
+        Special: {}
+    ResourceRef:
+      type: string
+      minLength: 1
+      maxLength: 1024
+      description: Opaque signed resource reference. Clients must not parse its contents.
+    PolicyAssignmentSummary:
+      type: object
+      additionalProperties: false
+      required: [policy_ref, display_name, product, version, membership, inherited, active, profile_count]
+      properties:
+        policy_ref: {$ref: '#/components/schemas/PolicyRef'}
+        display_name: {type: string}
+        product: {type: string}
+        version: {type: string}
+        membership: {type: string, enum: [direct, inherited, unknown]}
+        inherited: {type: [boolean, 'null']}
+        source_group_name: {type: string}
+        active: {type: [boolean, 'null']}
+        profile_count: {type: [integer, 'null'], format: int64, minimum: 0}
+    PolicyAssignmentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PolicyAssignmentSummary'}}
+    PolicyProfileSummary:
+      type: object
+      additionalProperties: false
+      required: [name, revision, revision_selector, enabled, protected, condition_configured]
+      properties:
+        name: {type: string}
+        revision: {type: [integer, 'null'], format: int64, minimum: 1}
+        revision_selector: {type: string, enum: [current, explicit]}
+        enabled: {type: [boolean, 'null']}
+        protected: {type: [boolean, 'null']}
+        condition_configured: {type: boolean}
+    PolicyProfileSummaryList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PolicyProfileSummary'}}
+    PolicySettingObservation:
+      type: object
+      additionalProperties: false
+      required: [key, product, version, section, value, known, unit, source, revision, revision_selector, read_at]
+      properties:
+        key: {type: string, const: KLEVP_NF_EVENTS_TO_SERVER_PERIOD}
+        product: {type: string, const: '1103'}
+        version: {type: string, const: '1.0.0.0'}
+        section: {type: string, const: '86'}
+        value: {type: [integer, 'null'], format: int64}
+        known: {type: boolean}
+        unit: {type: string, const: minutes}
+        unknown_reason: {type: string}
+        source: {type: string, enum: [policy_revision, profile_revision, server_calculated, host_storage]}
+        revision: {type: [integer, 'null'], format: int64, minimum: 1}
+        revision_selector: {type: string, enum: ['', current, explicit]}
+        read_at: {type: string, format: date-time}
+    PolicySettingEnvelope:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {$ref: '#/components/schemas/PolicySettingObservation'}
+    PolicyContentsRead:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [contents]
+          properties: {contents: {type: object, additionalProperties: true}}
+        - {$ref: '#/components/schemas/PolicySettingEnvelope'}
+    PolicyProfileRead:
+      type: object
+      additionalProperties: false
+      required: [items, etag]
+      properties:
+        items: {type: object, additionalProperties: true}
+        etag: {type: string, minLength: 3}
+    PolicyProfileSettingsRead:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [settings]
+          properties: {settings: {type: object, additionalProperties: true}}
+        - {$ref: '#/components/schemas/PolicySettingEnvelope'}
+    EffectivePolicySettings:
+      type: object
+      additionalProperties: false
+      required: [setting, active_profiles, active_profiles_truncated]
+      properties:
+        setting: {$ref: '#/components/schemas/PolicySettingObservation'}
+        active_profiles: {type: array, items: {type: string}}
+        active_profiles_truncated: {type: boolean}
+    HostStoragePolicyObservation:
+      type: object
+      additionalProperties: false
+      required: [device_ref, setting, host_applied_at]
+      properties:
+        device_ref: {$ref: '#/components/schemas/DeviceRef'}
+        setting: {$ref: '#/components/schemas/PolicySettingObservation'}
+        host_applied_at: {type: [string, 'null'], format: date-time}
+    PolicyEffectiveContentsView:
+      type: object
+      additionalProperties: false
+      required: [policy_ref, device_ref, host_storage, server_calculated, device_reported]
+      properties:
+        policy_ref: {$ref: '#/components/schemas/PolicyRef'}
+        device_ref: {$ref: '#/components/schemas/DeviceRef'}
+        host_storage: {$ref: '#/components/schemas/HostStoragePolicyObservation'}
+        server_calculated: {$ref: '#/components/schemas/EffectivePolicySettings'}
+        device_reported:
+          type: object
+          additionalProperties: false
+          required: [known, value, reason]
+          properties:
+            known: {type: boolean, const: false}
+            value: {type: [integer, 'null'], format: int64}
+            reason: {type: string, const: not_exposed_by_public_policy_api}
+    PolicyEffectiveContentsRead:
+      anyOf:
+        - type: object
+          additionalProperties: true
+        - {$ref: '#/components/schemas/PolicyEffectiveContentsView'}
+    DeploymentPackage:
+      type: object
+      additionalProperties: false
+      required: [ref, platform, package_kind, product_kind, format, etag]
+      properties:
+        ref: {$ref: '#/components/schemas/PackageRef'}
+        name: {type: string}
+        product: {type: string}
+        product_version: {type: string}
+        display_name: {type: string}
+        display_version: {type: string}
+        platform: {type: string, enum: [unknown, dos_windows_9x, windows, linux, bsd, macos, android, ios, other]}
+        platform_code: {type: integer}
+        package_kind: {type: string, enum: [common, virtual, patch, uninstall, os_image, published, unknown]}
+        product_kind: {type: string, enum: [kaspersky, custom, vapm, os_image, unknown]}
+        format: {type: string, enum: [exe, msi, windows_image, apk, manifest, unknown]}
+        etag: {type: string, minLength: 3}
+    DeploymentTarget:
+      type: object
+      additionalProperties: false
+      required: [ref, platform]
+      properties:
+        ref: {$ref: '#/components/schemas/DeviceRef'}
+        name: {type: string}
+        group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+        operating_system: {type: string}
+        platform: {type: string, enum: [unknown, dos_windows_9x, windows, linux, bsd, macos, android, ios, other]}
+        platform_code: {type: integer}
+        agent_installed: {type: boolean}
+    DeploymentTaskTarget:
+      type: object
+      additionalProperties: false
+      required: [ref, platform]
+      properties:
+        ref: {$ref: '#/components/schemas/DeviceRef'}
+        name: {type: string}
+        group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+        operating_system: {type: string}
+        platform: {type: string, enum: [unknown, dos_windows_9x, windows, linux, bsd, macos, android, ios, other]}
+        platform_code: {type: integer}
+        agent_installed: {type: boolean}
+        preliminary: {type: boolean}
+    DeploymentAssignment:
+      type: object
+      additionalProperties: false
+      required: [kind, coverage, identity_verified]
+      properties:
+        kind: {type: string, enum: [group, selection, fixed_devices, unknown]}
+        group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+        selection_ref: {$ref: '#/components/schemas/ResourceRef'}
+        includes_subgroups: {type: boolean}
+        excluded_group_refs: {type: array, items: {$ref: '#/components/schemas/GroupAnyRef'}}
+        targets: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/DeploymentTaskTarget'}}
+        targets_truncated: {type: boolean}
+        definition_etag: {type: string, minLength: 3}
+        configured_count: {type: integer, minimum: 0}
+        verified_count: {type: integer, minimum: 0}
+        visible_device_count: {type: integer, minimum: 0}
+        coverage: {type: string, enum: [current_account, exact, truncated, unknown]}
+        identity_verified: {type: boolean}
+        issue: {type: string}
+    DeploymentSchedule:
+      type: object
+      additionalProperties: false
+      required: [mode, event_mode]
+      properties:
+        mode: {type: string, enum: [manual, once, unknown]}
+        type: {type: integer}
+        subtype: {type: integer}
+        first_execution_at: {type: string, format: date-time}
+        event_mode: {type: string, enum: [none, event, unavailable, unknown]}
+    DeploymentReboot:
+      type: object
+      additionalProperties: false
+      required: [task_policy, installer_may_request_restart]
+      properties:
+        task_policy: {type: string, enum: [immediate, prompt, forced, none, unknown]}
+        immediate: {type: boolean}
+        ask_user: {type: boolean}
+        ask_period_seconds: {type: integer}
+        force_period_seconds: {type: integer}
+        force_applications_closed: {type: boolean}
+        installer_may_request_restart: {type: boolean}
+    DeploymentInstallSettings:
+      type: object
+      additionalProperties: false
+      required: [delivery_mode]
+      properties:
+        check_platform: {type: boolean}
+        via_agent: {type: boolean}
+        via_share: {type: boolean}
+        delivery_mode: {type: string, enum: [agent, share, unknown]}
+    DeploymentTaskStatus:
+      type: object
+      additionalProperties: false
+      required: [state, available_counters]
+      properties:
+        state: {type: string, enum: [running, scheduled, paused, no_active_instances, unknown]}
+        running: {type: integer, format: int64, minimum: 0}
+        scheduled: {type: integer, format: int64, minimum: 0}
+        paused: {type: integer, format: int64, minimum: 0}
+        need_reboot: {type: integer, format: int64, minimum: 0}
+        available_counters:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [NotDistributed, Running, Succeeded, Warning, Failed, Scheduled, Paused, NeedReboot, CompletedPercent]}
+    TaskDeployment:
+      type: object
+      additionalProperties: false
+      required: [ref, effect, assignment, schedule, reboot, status, etag]
+      properties:
+        ref: {$ref: '#/components/schemas/TaskRef'}
+        name: {type: string}
+        type: {type: string}
+        product: {type: string}
+        product_version: {type: string}
+        effect: {type: string, enum: [installation, software_removal, unknown]}
+        blocking_issue: {type: string}
+        removal_product: {type: string}
+        removal_version: {type: string}
+        removal_type: {type: integer}
+        package: {$ref: '#/components/schemas/DeploymentPackage'}
+        installation: {$ref: '#/components/schemas/DeploymentInstallSettings'}
+        assignment: {$ref: '#/components/schemas/DeploymentAssignment'}
+        schedule: {$ref: '#/components/schemas/DeploymentSchedule'}
+        reboot: {$ref: '#/components/schemas/DeploymentReboot'}
+        status: {$ref: '#/components/schemas/DeploymentTaskStatus'}
+        etag: {type: string, minLength: 3}
+    DeploymentRunInput:
+      type: object
+      additionalProperties: false
+      required: [assignment_mode]
+      properties:
+        assignment_mode: {type: string, enum: [existing_assignment, exact_targets]}
+        target_refs: {type: array, maxItems: 100, uniqueItems: true, items: {$ref: '#/components/schemas/DeviceRef'}}
+      allOf:
+        - if: {properties: {assignment_mode: {const: existing_assignment}}}
+          then: {properties: {target_refs: {maxItems: 0}}}
+        - if: {properties: {assignment_mode: {const: exact_targets}}}
+          then: {required: [target_refs], properties: {target_refs: {minItems: 1}}}
+    DeploymentRunPreview:
+      type: object
+      additionalProperties: false
+      required: [task, assignment_mode, can_run, would_be_allowed, etag]
+      properties:
+        task: {$ref: '#/components/schemas/TaskDeployment'}
+        assignment_mode: {type: string, enum: [existing_assignment, exact_targets]}
+        selected_count: {type: integer, minimum: 0}
+        additional_count: {type: integer, minimum: 0}
+        missing_count: {type: integer, minimum: 0}
+        can_run: {type: boolean}
+        would_be_allowed: {type: boolean}
+        blocking_reason: {type: string}
+        warnings: {type: array, items: {type: string}}
+        etag: {type: string, minLength: 3}
+    ManualInstallationInput:
+      type: object
+      additionalProperties: false
+      required: [package_ref, name, target_refs]
+      properties:
+        package_ref: {$ref: '#/components/schemas/PackageRef'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        target_refs: {type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {$ref: '#/components/schemas/DeviceRef'}}
+    ManualInstallationPreview:
+      type: object
+      additionalProperties: false
+      required: [package, name, schedule, reboot, targets, can_create, would_be_allowed, etag]
+      properties:
+        package: {$ref: '#/components/schemas/DeploymentPackage'}
+        name: {type: string}
+        schedule: {$ref: '#/components/schemas/DeploymentSchedule'}
+        reboot: {$ref: '#/components/schemas/DeploymentReboot'}
+        targets: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/DeploymentTarget'}}
+        can_create: {type: boolean}
+        would_be_allowed: {type: boolean}
+        blocking_reason: {type: string}
+        etag: {type: string, minLength: 3}
+    AcceptedOperation:
+      type: object
+      additionalProperties: false
+      required: [operation, outcome, guarantee, location]
+      properties:
+        operation: {type: string, const: tasks.deployment.run}
+        outcome: {type: string, const: accepted}
+        guarantee: {type: string, const: accepted}
+        location: {type: string, pattern: '^/v1/tasks/'}
+        race: {type: string}
+        run_ref: {type: string}
+        warnings: {type: array, items: {$ref: '#/components/schemas/Warning'}}
+    ManualInstallationCreated:
+      type: object
+      additionalProperties: false
+      required: [ref, state, schedule, operation, outcome, guarantee, race]
+      properties:
+        ref: {$ref: '#/components/schemas/TaskRef'}
+        state: {type: string, const: created_not_started}
+        schedule: {type: string, const: manual}
+        operation: {type: string, const: deployments.install.create}
+        outcome: {type: string, const: succeeded}
+        guarantee: {type: string, const: accepted}
+        race: {type: string, const: possible}
     DeviceFilter:
       type: object
       additionalProperties: false
@@ -23230,9 +24141,9 @@ components:
     DeviceFields:
       type: array
       minItems: 1
-      maxItems: 14
+      maxItems: 16
       uniqueItems: true
-      items: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at]}
+      items: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at, os_version, info_updated_at]}
     CertificateMetadata:
       type: object
       additionalProperties: false
@@ -23250,6 +24161,67 @@ components:
       type: string
       pattern: '^tsk_1_[A-Za-z0-9_-]+$'
       maxLength: 1024
+    PolicyRef:
+      type: string
+      pattern: '^pol_1_[A-Za-z0-9_-]+$'
+      maxLength: 1024
+    PackageRef:
+      type: string
+      pattern: '^pkg_1_[A-Za-z0-9_-]+$'
+      maxLength: 1024
+    PackageInfoRead:
+      type: object
+      required: [etag]
+      properties:
+        etag: {type: string, minLength: 3}
+        KLPKG_NPI_PKGID: {type: integer, format: int64}
+      additionalProperties: true
+      description: Native KSC package attributes plus the adapter ETag. Other native fields vary by package kind.
+    PackageInfo2Read:
+      type: object
+      additionalProperties: true
+      description: Native KSC v2 package attributes; available keys vary by package kind.
+    PackageRebootOptions:
+      type: object
+      additionalProperties: true
+      description: Native KSC reboot-option attributes; keys vary by package kind.
+    PolicyRead:
+      type: object
+      additionalProperties: false
+      required: [ID, DisplayName, Product, Version, GroupID, HasGroupID, Created, HasCreated, Modified, HasModified, Active, HasActive, Roaming, HasRoaming, AcceptParent, HasAcceptParent, ForceChildren, HasForceChild, Forced, HasForced, Inherited, HasInherited, GsynID, HasGsynID, GroupName, VSName, ProfilesNum, HasProfilesNum, HideOnSlaves, HasHideOnSlaves, Raw, etag]
+      properties:
+        ID: {type: integer, format: int64}
+        DisplayName: {type: string}
+        Product: {type: string}
+        Version: {type: string}
+        GroupID: {type: integer, format: int64}
+        HasGroupID: {type: boolean}
+        Created: {type: string, format: date-time}
+        HasCreated: {type: boolean}
+        Modified: {type: string, format: date-time}
+        HasModified: {type: boolean}
+        Active: {type: boolean}
+        HasActive: {type: boolean}
+        Roaming: {type: boolean}
+        HasRoaming: {type: boolean}
+        AcceptParent: {type: boolean}
+        HasAcceptParent: {type: boolean}
+        ForceChildren: {type: boolean}
+        HasForceChild: {type: boolean}
+        Forced: {type: boolean}
+        HasForced: {type: boolean}
+        Inherited: {type: boolean}
+        HasInherited: {type: boolean}
+        GsynID: {type: integer, format: int64}
+        HasGsynID: {type: boolean}
+        GroupName: {type: string}
+        VSName: {type: string}
+        ProfilesNum: {type: integer, format: int64}
+        HasProfilesNum: {type: boolean}
+        HideOnSlaves: {type: boolean}
+        HasHideOnSlaves: {type: boolean}
+        Raw: {type: [object, 'null'], additionalProperties: true}
+        etag: {type: string, minLength: 3}
     ResolvedTask:
       type: object
       required: [task_id, ref]
@@ -23258,6 +24230,7 @@ components:
         ref: {$ref: '#/components/schemas/TaskRef'}
     DeviceTaskList:
       type: object
+      additionalProperties: false
       description: Each entry in refs identifies the task at the same position in items.
       required: [items, refs]
       properties:
@@ -23414,6 +24387,8 @@ components:
         - required: [architecture]
         - required: [ipv4]
         - required: [created_at]
+        - required: [os_version]
+        - required: [info_updated_at]
       allOf:
         - if: {required: [connection]}
           then: {properties: {issues: {not: {contains: {properties: {field: {const: connection}}}}}}}
@@ -23433,6 +24408,10 @@ components:
           then: {properties: {issues: {not: {contains: {properties: {field: {const: ipv4}}}}}}}
         - if: {required: [created_at]}
           then: {properties: {issues: {not: {contains: {properties: {field: {const: created_at}}}}}}}
+        - if: {required: [os_version]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: os_version}}}}}}}
+        - if: {required: [info_updated_at]}
+          then: {properties: {issues: {not: {contains: {properties: {field: {const: info_updated_at}}}}}}}
         - if: {required: [group]}
           then:
             properties:
@@ -23479,6 +24458,8 @@ components:
         agent_version: {type: string}
         last_agent_connection: {type: string, format: date-time, pattern: 'Z$'}
         os: {type: string}
+        os_version: {type: string}
+        info_updated_at: {type: string, format: date-time, pattern: 'Z$'}
         architecture: {type: string, enum: [unknown, x86, x64, arm64, e2k]}
         ipv4: {type: string, format: ipv4}
         created_at: {type: string, format: date-time, pattern: 'Z$'}
@@ -23512,15 +24493,17 @@ components:
             - {contains: {properties: {field: {const: architecture}}}, minContains: 0, maxContains: 1}
             - {contains: {properties: {field: {const: ipv4}}}, minContains: 0, maxContains: 1}
             - {contains: {properties: {field: {const: created_at}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: os_version}}}, minContains: 0, maxContains: 1}
+            - {contains: {properties: {field: {const: info_updated_at}}}, minContains: 0, maxContains: 1}
           type: array
           minItems: 1
-          maxItems: 14
+          maxItems: 16
           items:
             type: object
             required: [field, reason]
             additionalProperties: false
             properties:
-              field: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at]}
+              field: {type: string, enum: [display_name, fqdn, status, last_seen, group, connection, unassigned, managed_by_other_server, agent_version, last_agent_connection, os, architecture, ipv4, created_at, os_version, info_updated_at]}
               reason: {type: string, enum: ['null', unknown]}
     DevicePage:
       type: object
@@ -23663,16 +24646,25 @@ components:
         etag: {type: string}
     GroupChildrenPage:
       type: object
-      required: [items, coverage]
+      additionalProperties: false
+      required: [items, offset, coverage, has_more]
       properties:
         items:
           type: array
+          maxItems: 100
           items: {$ref: '#/components/schemas/GroupView'}
-        coverage: {type: string, enum: [complete, partial, unknown]}
+        offset: {type: integer, minimum: 0, maximum: 99999}
+        next_offset: {type: integer, minimum: 1, maximum: 99999}
+        coverage: {type: string, enum: [complete, truncated]}
         has_more: {type: boolean}
         warnings:
           type: array
           items: {$ref: '#/components/schemas/EmbeddedDiagnostic'}
+      allOf:
+        - if: {properties: {has_more: {const: false}}}
+          then: {properties: {coverage: {const: complete}}}
+        - if: {properties: {has_more: {const: true}}}
+          then: {properties: {coverage: {const: truncated}}}
     CreateGroupRequest:
       type: object
       additionalProperties: false
@@ -23692,6 +24684,60 @@ components:
       required: [display_name]
       properties:
         display_name: {type: string, minLength: 1}
+    DeviceTagItem:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value: {type: string, minLength: 1}
+        by_product: {type: boolean}
+        by_rule: {type: boolean}
+    DeviceTagsState:
+      type: object
+      additionalProperties: false
+      required: [items, etag]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/DeviceTagItem'}}
+        etag: {type: string, minLength: 3}
+    SetDeviceTagRequest:
+      type: object
+      additionalProperties: false
+      required: [tag, present]
+      properties:
+        tag: {type: string, minLength: 1}
+        present: {type: boolean}
+    SetDeviceTagOutcome:
+      allOf:
+        - {$ref: '#/components/schemas/WriteOutcome'}
+        - type: object
+          required: [operation, etag, resource]
+          properties:
+            operation: {const: devices.tags.set}
+            etag: {type: string, minLength: 3}
+            resource: {$ref: '#/components/schemas/DeviceTagsState'}
+    DeviceTagPreview:
+      allOf:
+        - {$ref: '#/components/schemas/Preview'}
+        - type: object
+          required: [operation, current]
+          properties:
+            operation: {const: devices.tags.set}
+            current: {$ref: '#/components/schemas/DeviceTagsState'}
+            proposed: {$ref: '#/components/schemas/SetDeviceTagRequest'}
+            affected_count: {type: integer, minimum: 0}
+    RemoveHostRequest:
+      type: object
+      additionalProperties: false
+      required: [host_name]
+      properties:
+        host_name: {type: string, minLength: 1}
+    RemoveHostOutcome:
+      allOf:
+        - {$ref: '#/components/schemas/WriteOutcome'}
+        - type: object
+          required: [operation]
+          properties:
+            operation: {const: groups.remove_host}
     MoveDevicesRequest:
       type: object
       additionalProperties: false
@@ -23727,11 +24773,14 @@ components:
         counts: {type: object}
     Preview:
       type: object
+      description: A proposed change may be returned even when would_be_allowed is false; the flag reports policy authorization independently of proposal availability.
       required: [operation, would_be_allowed, blast_radius]
       properties:
         operation: {type: string}
         would_be_allowed: {type: boolean}
         etag: {type: string}
+        current: {}
+        proposed: {}
         blast_radius: {type: string}
         affected_count: {type: integer, minimum: 0}
         risks: {type: array, items: {type: object}}

@@ -77,8 +77,150 @@ func TestOpenAPIContract(t *testing.T) {
 		record(http.MethodPost, path, w, input)
 	})
 	t.Run("license observations", func(t *testing.T) {
-		h, _ := licensePeer(t, 1, []string{licenseRow})
-		record(http.MethodPost, licenseSearch, workflowRequest(h, http.MethodPost, licenseSearch, `{}`), `{}`)
+		h, _ := licensePeerWithHosts(t, 1, []string{licenseRow}, []string{licenseHostRow})
+		search := workflowRequest(h, http.MethodPost, licenseSearch, `{}`)
+		if search.Code != http.StatusOK {
+			t.Fatalf("license search HTTP %d: %s", search.Code, search.Body.String())
+		}
+		record(http.MethodPost, licenseSearch, search, `{}`)
+		var selected struct {
+			Items []struct {
+				Ref string `json:"ref"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(search.Body.Bytes(), &selected); err != nil || len(selected.Items) != 1 {
+			t.Fatalf("license search selector: %v", err)
+		}
+		input := fmt.Sprintf(`{"view":"hosts","license_ref":%q,"limit":1}`, selected.Items[0].Ref)
+		hosts := workflowRequest(h, http.MethodPost, licenseSearch, input)
+		if hosts.Code != http.StatusOK {
+			t.Fatalf("license host search HTTP %d: %s", hosts.Code, hosts.Body.String())
+		}
+		record(http.MethodPost, licenseSearch, hosts, input)
+		for _, tc := range []struct {
+			name         string
+			subscription bool
+			endType      int
+			state        int
+			wantEnd      bool
+		}{
+			{name: "non-subscription defaults", subscription: false},
+			{name: "unlimited", subscription: true, endType: 1},
+			{name: "undefined", subscription: true},
+			{name: "paused", subscription: true, endType: 2, state: 1},
+			{name: "limited active", subscription: true, endType: 2, wantEnd: true},
+		} {
+			t.Run("subscription "+tc.name, func(t *testing.T) {
+				var row struct {
+					Type  string         `json:"type"`
+					Value map[string]any `json:"value"`
+				}
+				if err := json.Unmarshal([]byte(licenseRow), &row); err != nil {
+					t.Fatal(err)
+				}
+				row.Value["KLLIC_LICTYPE_IS_SUBSCRIPTION"] = tc.subscription
+				row.Value["KLLIC_SUBSCRINFO_ENDDATE"] = map[string]any{"type": "datetime", "value": "2027-01-03T11:00:00Z"}
+				row.Value["KLLIC_SUBSCRINFO_ENDDATETYPE"] = tc.endType
+				row.Value["KLLIC_SUBSCRINFO_STATE"] = tc.state
+				encoded, err := json.Marshal(row)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h, _ := licensePeerWithHosts(t, 1, []string{string(encoded)}, nil)
+				response := workflowRequest(h, http.MethodPost, licenseSearch, `{}`)
+				if response.Code != http.StatusOK {
+					t.Fatalf("license subscription search HTTP %d: %s", response.Code, response.Body.String())
+				}
+				var body struct {
+					Items []map[string]json.RawMessage `json:"items"`
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Items) != 1 {
+					t.Fatalf("license subscription response decode: %v", err)
+				}
+				_, hasEnd := body.Items[0]["subscription_end"]
+				if hasEnd != tc.wantEnd {
+					t.Fatalf("subscription_end present = %t, want %t", hasEnd, tc.wantEnd)
+				}
+				if !tc.subscription {
+					for _, field := range []string{"subscription_end", "subscription_end_type", "subscription_state"} {
+						if _, ok := body.Items[0][field]; ok {
+							t.Errorf("non-subscription response contains %s", field)
+						}
+					}
+				}
+				record(http.MethodPost, licenseSearch, response, `{}`)
+			})
+		}
+	})
+	t.Run("device task links", func(t *testing.T) {
+		client, _ := newHTTPTestClient(t, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+			switch call.Method {
+			case "/api/v1.0/HostGroup.GetHostInfo":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"managed-host","KLHST_INSTANCEID":"agent-1","KLHST_WKS_GROUPID":0,"KLVSRV_ID":0}}`)
+			case "/api/v1.0/Tasks.GetAllTasksOfHost":
+				writeHTTPResponse(t, w, `{"PxgRetVal":["task-1","task-2"]}`)
+			default:
+				return false
+			}
+			return true
+		})
+		defer closeHTTPTestClient(t, client)
+		h := newHTTPTestHandler(t, client, nil, 2, 2)
+		key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := makeSignedTestDeviceRef(t, key, "http-test-generation", "managed-host", "agent-1")
+		response := perform(h, http.MethodGet, "/v1/devices/"+ref.String()+"/tasks", bearerCanary)
+		if response.Code != http.StatusOK {
+			t.Fatalf("device tasks HTTP %d: %s", response.Code, response.Body.String())
+		}
+		record(http.MethodGet, "/v1/devices/{ref}/tasks", response, "")
+	})
+	t.Run("device tags and host removal", func(t *testing.T) {
+		exerciseTagAndHostContracts(t, record)
+	})
+	t.Run("device OS projections", func(t *testing.T) {
+		fixture := httpSearchFixture{count: 1, override: func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+			switch call.Method {
+			case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+				writeHTTPResponse(t, w, `{"PxgRetVal":1,"pChunk":{"KLCSP_ITERATOR_ARRAY":[{"type":"params","value":`+hostSample+`}]}}`)
+			case "/api/v1.0/HostGroup.GetHostInfo":
+				writeHTTPResponse(t, w, `{"PxgRetVal":`+hostSample+`}`)
+			default:
+				return false
+			}
+			return true
+		}}
+		client, _, group := newSearchHTTPTestClient(t, fixture, allowHTTPIntent)
+		defer closeHTTPTestClient(t, client)
+		h := newSearchHTTPTestHandler(t, client, 1<<20)
+		input := fmt.Sprintf(`{"group":%q,"fields":["os_version","info_updated_at"],"limit":1}`, group.String())
+		search := performSearch(h, "application/json", input)
+		if search.Code != http.StatusOK {
+			t.Fatalf("device OS search HTTP %d: %s", search.Code, search.Body.String())
+		}
+		record(http.MethodPost, "/v1/devices/search", search, input)
+		var page struct {
+			Items []struct {
+				Ref string `json:"ref"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(search.Body.Bytes(), &page); err != nil || len(page.Items) != 1 {
+			t.Fatalf("device OS search result: %v", err)
+		}
+		path := "/v1/devices/" + page.Items[0].Ref + "?fields=os_version,info_updated_at"
+		detail := perform(h, http.MethodGet, path, bearerCanary)
+		if detail.Code != http.StatusOK {
+			t.Fatalf("device OS detail HTTP %d: %s", detail.Code, detail.Body.String())
+		}
+		record(http.MethodGet, "/v1/devices/{ref}", detail, "")
+		invalid := fmt.Sprintf(`{"group":%q,"filter":{"field":"os_version","op":"eq","value":"Linux"}}`, group.String())
+		filtered := performSearch(h, "application/json", invalid)
+		if filtered.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("filter by OS metadata HTTP %d: %s", filtered.Code, filtered.Body.String())
+		}
+		record(http.MethodPost, "/v1/devices/search", filtered, invalid)
 	})
 	t.Run("infrastructure", func(t *testing.T) {
 		h, c, _, dev := infraPeer(t)
@@ -119,6 +261,32 @@ func TestOpenAPIContract(t *testing.T) {
 		record(http.MethodPost, "/v1/devices/{ref}/task-history", workflowRequest(h, http.MethodPost, dev, sampleTimeRange), sampleTimeRange)
 	})
 	t.Run("task run", func(t *testing.T) { exerciseTaskAndPolicyChecks(t, record) })
+	t.Run("task control previews", func(t *testing.T) {
+		state := &taskControlHTTPState{running: 1, paused: 1}
+		client := newTaskControlHTTPClient(t, state)
+		defer closeHTTPTestClient(t, client)
+		h := newTaskControlHTTPHandler(t, client)
+		ref, err := client.EncodeResourceRef(adapter.RefKindTask, "task-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"suspend", "resume", "cancel"} {
+			path := "/v1/tasks/" + ref.String() + "/" + action + "/preview"
+			for _, body := range []string{"{}", ""} {
+				request := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+				request.Header.Set("Authorization", "Bearer "+bearerCanary)
+				if body != "" {
+					request.Header.Set("Content-Type", "application/json")
+				}
+				response := httptest.NewRecorder()
+				h.ServeHTTP(response, request)
+				if response.Code != http.StatusOK {
+					t.Fatalf("%s preview with body %q: HTTP %d: %s", action, body, response.Code, response.Body.String())
+				}
+				record(http.MethodPost, "/v1/tasks/{ref}/"+action+"/preview", response, body)
+			}
+		}
+	})
 	add := func(t *testing.T, path string, want int, resp *httptest.ResponseRecorder, request string) {
 		t.Helper()
 		if resp.Code != want {
@@ -242,4 +410,118 @@ func TestOpenAPIContract(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("OpenAPI validation: %v\n%s", err, output)
 	}
+}
+
+func exerciseTagAndHostContracts(t *testing.T, record recordResponse) {
+	t.Helper()
+	const generation = "contract-device-generation"
+	key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+		TargetGeneration:  generation,
+		AllowedImpacts:    []adapter.Impact{adapter.ImpactRead, adapter.ImpactUpdate, adapter.ImpactDestructive},
+		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := []string{"manual-a"}
+	peer := kscapitest.NewPeer(t)
+	peer.On(http.MethodPost, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) {
+		switch call.Method {
+		case "/api/v1.0/Session.StartSession":
+			kscapitest.WriteSession(t, w, "contract-tag-session")
+		case "/api/v1.0/Session.EndSession":
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v1.0/HostGroup.GetHostInfo":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"device-guid-1","KLHST_INSTANCEID":"agent-1","KLHST_WKS_GROUPID":12,"KLVSRV_ID":0,"KLHST_WKS_DN":"Device One"}}`)
+		case "/api/v1.0/HostTagsApi.GetHostTags":
+			items := make([]map[string]any, 0, len(tags))
+			for _, tag := range tags {
+				items = append(items, map[string]any{"type": "params", "value": map[string]any{"KLHST_TagValue": tag}})
+			}
+			body, marshalErr := json.Marshal(map[string]any{"PxgRetVal": items})
+			if marshalErr != nil {
+				t.Errorf("marshal host tags: %v", marshalErr)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(body)
+		case "/api/v1.0/HostsTags.ListTags.GetAllTags":
+			writeHTTPResponse(t, w, `{"PxgRetVal":["manual-a","manual-b"]}`)
+		case "/api/v1.0/HostsTags.ListTags.SetTags":
+			tags = nil
+			writeHTTPResponse(t, w, `{}`)
+		case "/api/v1.0/HostGroup.RemoveHost":
+			writeHTTPResponse(t, w, `{}`)
+		default:
+			t.Errorf("unexpected native method %s", call.Method)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client, err := adapter.NewClient(adapter.Config{
+		Endpoint: peer.Endpoint(), TargetGeneration: generation, ReferenceKey: key, RootCAs: peer.CertPool(),
+		Authorize: policy.Authorize, CapabilityPolicy: policy,
+		Credentials: func(context.Context) (adapter.Credentials, error) {
+			return adapter.PasswordCredentials("contract-user", "contract-password"), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeHTTPTestClient(t, client)
+	h, err := NewHandler(HandlerConfig{Client: client, BearerToken: bearerCanary, MaxInFlight: 1, MaxQueue: 1, Policy: policy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := makeSignedTestDeviceRef(t, key, generation, "device-guid-1", "agent-1")
+	send := func(method, path, body, ifMatch string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+bearerCanary)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if ifMatch != "" {
+			req.Header.Set("If-Match", ifMatch)
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, req)
+		return response
+	}
+
+	allTags := send(http.MethodGet, "/v1/tags", "", "")
+	if allTags.Code != http.StatusOK {
+		t.Fatalf("GET tags HTTP %d: %s", allTags.Code, allTags.Body.String())
+	}
+	record(http.MethodGet, "/v1/tags", allTags, "")
+	devicePath := "/v1/devices/" + ref.String() + "/tags"
+	deviceTags := send(http.MethodGet, devicePath, "", "")
+	if deviceTags.Code != http.StatusOK || deviceTags.Header().Get("ETag") == "" {
+		t.Fatalf("GET device tags HTTP %d: %s", deviceTags.Code, deviceTags.Body.String())
+	}
+	record(http.MethodGet, "/v1/devices/{ref}/tags", deviceTags, "")
+	change := `{"tag":"manual-a","present":false}`
+	preview := send(http.MethodPatch, devicePath+"/preview", change, "")
+	if preview.Code != http.StatusOK {
+		t.Fatalf("preview device tag HTTP %d: %s", preview.Code, preview.Body.String())
+	}
+	record(http.MethodPatch, "/v1/devices/{ref}/tags/preview", preview, change)
+	updated := send(http.MethodPatch, devicePath, change, deviceTags.Header().Get("ETag"))
+	if updated.Code != http.StatusOK {
+		t.Fatalf("set device tag HTTP %d: %s", updated.Code, updated.Body.String())
+	}
+	record(http.MethodPatch, "/v1/devices/{ref}/tags", updated, change)
+
+	deviceETag, err := adapter.DeviceFingerprintETag(12, "Device One")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeBody := `{"host_name":"device-guid-1"}`
+	removed := send(http.MethodDelete, "/v1/devices/"+ref.String()+"/host", removeBody, deviceETag.HeaderValue())
+	if removed.Code != http.StatusOK {
+		t.Fatalf("remove device host HTTP %d: %s", removed.Code, removed.Body.String())
+	}
+	record(http.MethodDelete, "/v1/devices/{ref}/host", removed, removeBody)
 }
