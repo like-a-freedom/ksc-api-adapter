@@ -12,6 +12,9 @@ import (
 func (t *Tasks) Get(ctx context.Context, taskID string) (kscapi.TaskSummary, error) {
 	var out kscapi.TaskSummary
 	err := t.client.runExtOp(ctx, OpGetTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if _, err := t.currentGroup(ctx, b, OpGetTask, taskID); err != nil {
+			return err
+		}
 		var rerr error
 		out, rerr = t.client.native.GetTask(ctx, b, taskID)
 		return rerr
@@ -25,6 +28,9 @@ func (t *Tasks) Get(ctx context.Context, taskID string) (kscapi.TaskSummary, err
 func (t *Tasks) Stats(ctx context.Context, taskID string) (kscapi.TaskStatistics, error) {
 	var out kscapi.TaskStatistics
 	err := t.client.runExtOp(ctx, OpGetTaskStats, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if _, err := t.currentGroup(ctx, b, OpGetTaskStats, taskID); err != nil {
+			return err
+		}
 		var rerr error
 		out, rerr = t.client.native.GetTaskStatistics(ctx, b, taskID)
 		return rerr
@@ -69,11 +75,31 @@ func (t *Tasks) GroupID(ctx context.Context, taskID string) (int64, error) {
 	var id int64
 	err := t.client.runExtOp(ctx, OpGetTaskGroup, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		var rerr error
-		id, rerr = t.client.native.GetTaskGroup(ctx, b, taskID)
+		id, rerr = t.currentGroup(ctx, b, OpGetTaskGroup, taskID)
 		return rerr
 	})
 	if err != nil {
 		return 0, upstreamError("could not get task group", err)
+	}
+	return id, nil
+}
+
+func (t *Tasks) currentGroup(ctx context.Context, b *kscapi.Budget, op Operation, taskID string) (int64, error) {
+	id, err := t.client.native.GetTaskGroup(ctx, b, taskID)
+	if err != nil {
+		return 0, err
+	}
+	if id < -1 || int64(int(id)) != id {
+		return 0, kscapi.ErrMalformedResponse
+	}
+	if id == -1 {
+		return id, nil
+	}
+	groupID := int(id)
+	if err := t.client.authorize(ctx, Intent{
+		Operation: op, Impact: ImpactRead, TargetGeneration: t.client.generation, ResolvedGroupID: &groupID,
+	}); err != nil {
+		return 0, err
 	}
 	return id, nil
 }
@@ -204,6 +230,9 @@ func (t *Tasks) GetHostTaskStartEvent(ctx context.Context, serverObjID, taskID s
 func (t *Tasks) Stats2(ctx context.Context, taskID string) (kscapi.TaskStatistics, error) {
 	var out kscapi.TaskStatistics
 	err := t.client.runExtOp(ctx, OpGetTaskStats2, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if _, err := t.currentGroup(ctx, b, OpGetTaskStats2, taskID); err != nil {
+			return err
+		}
 		var rerr error
 		out, rerr = t.client.native.GetTaskStatistics2(ctx, b, taskID)
 		return rerr

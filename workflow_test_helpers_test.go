@@ -64,6 +64,10 @@ func newWorkflowClient(t *testing.T, key adapter.ReferenceKey, authorize adapter
 			if route != nil && route(w, r, call) {
 				return
 			}
+			if call.Method == "/api/v1.0/Tasks.GetTaskGroup" {
+				writeResponse(t, w, `{"PxgRetVal":55}`)
+				return
+			}
 			http.NotFound(w, r)
 		}
 	})

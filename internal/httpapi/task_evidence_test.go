@@ -26,6 +26,8 @@ func taskEvidencePeer(t *testing.T, rows string, n int) (*Handler, *kscapitest.P
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"private-host","KLHST_INSTANCEID":"inst-1","KLHST_WKS_GROUPID":0,"KLVSRV_ID":0,"KLHST_WKS_DN":"Desk"}}`)
 		case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus":
 			writeHTTPResponse(t, w, `{"strHostIteratorId":"hidden-handle"}`)
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
 		case "/api/v1.0/Tasks.GetTaskHistory", "/api/v1.0/EventProcessingFactory.CreateEventProcessing2":
 			writeHTTPResponse(t, w, `{"strIteratorId":"hidden-handle"}`)
 		case "/api/v1.0/Tasks.GetHostStatusRecordsCount", "/api/v1.0/EventProcessing.GetRecordCount":
@@ -170,6 +172,8 @@ func TestTaskWorkflowCancelReleasesIterator(t *testing.T) {
 		switch call.Method {
 		case "/api/v1.0/Tasks.GetTaskHistory":
 			writeHTTPResponse(t, w, `{"strIteratorId":"must-be-released"}`)
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
 		case "/api/v1.0/EventProcessing.GetRecordCount":
 			cancel()
 			writeHTTPResponse(t, w, `{"PxgRetVal":1}`)

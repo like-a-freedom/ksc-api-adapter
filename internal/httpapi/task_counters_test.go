@@ -15,6 +15,9 @@ func TestTaskReadCounterHTTPContracts(t *testing.T) {
 		case "/api/v1.0/Tasks.GetTask":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"100","TASK_NAME":"DoUpdate","DisplayName":"Task fixture"}}`)
 			return true
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+			return true
 		case "/api/v1.0/Tasks.GetTaskStatistics":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"2":0,"16":1,"KLTSK_NEED_RBT_CNT":0}}}`)
 			return true

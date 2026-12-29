@@ -139,6 +139,9 @@ func (t *Tasks) Results(ctx context.Context, id string, q TaskResultQuery) (Task
 		return p, err
 	}
 	err = t.client.runExtOp(ctx, OpTaskResults, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if _, e := t.currentGroup(ctx, b, OpTaskResults, id); e != nil {
+			return e
+		}
 		window, e := t.client.native.TaskHostResults(ctx, b, id, mask, q.Offset, limit, q.IncludeDetails)
 		if e != nil {
 			return e
@@ -229,6 +232,8 @@ func (t *Tasks) taskEvents(ctx context.Context, id string, device *DeviceRef, q 
 				return e
 			}
 			req.Host = host.HostName
+		} else if _, e := t.currentGroup(ctx, b, op, id); e != nil {
+			return e
 		}
 		window, e := c.native.TaskEvents(ctx, b, req, q.Offset, limit)
 		if e != nil {

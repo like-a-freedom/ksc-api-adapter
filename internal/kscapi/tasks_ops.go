@@ -14,9 +14,15 @@ func (c *Client) GetTask(ctx context.Context, budget *Budget, taskID string) (Ta
 	err = c.CallEnvelope(ctx, budget, MethodTasksGet, req, func(env Envelope) error {
 		var derr error
 		out, derr = DecodeTaskSummaryEnvelope(env)
+		if derr == nil && out.ID != "" && out.ID != taskID {
+			return ErrMalformedResponse
+		}
 		return derr
 	})
-	return out, err
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	return out, nil
 }
 
 func (c *Client) GetTaskStatistics(ctx context.Context, budget *Budget, taskID string) (TaskStatistics, error) {
