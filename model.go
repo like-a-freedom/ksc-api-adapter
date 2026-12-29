@@ -169,16 +169,17 @@ type DeviceSort struct {
 
 // DeviceQuery is a searchDevices request.
 type DeviceQuery struct {
-	SoftwareRef *ResourceRef
-	And         []DeviceFilter
-	Recursive   bool
-	CountOnly   bool
-	Offset      int
-	Sort        []DeviceSort
-	Filter      *DeviceFilter
-	Group       GroupRef
-	Fields      []DeviceField
-	Limit       int
+	SelectionRef *ResourceRef
+	SoftwareRef  *ResourceRef
+	And          []DeviceFilter
+	Recursive    bool
+	CountOnly    bool
+	Offset       int
+	Sort         []DeviceSort
+	Filter       *DeviceFilter
+	Group        GroupRef
+	Fields       []DeviceField
+	Limit        int
 }
 
 // Limits bounds a client's resource use.
@@ -242,6 +243,7 @@ const (
 // Intent is a normalized, authorized request passing from the boundary to the
 // KSC anti-corruption layer.
 type Intent struct {
+	SelectionRef     *ResourceRef
 	SoftwareRef      *ResourceRef
 	And              []DeviceFilter
 	Recursive        bool

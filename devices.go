@@ -80,7 +80,8 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			SoftwareRef: copyFilterRef(q.SoftwareRef), And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
+			SelectionRef: copyFilterRef(q.SelectionRef), SoftwareRef: copyFilterRef(q.SoftwareRef),
+			And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
@@ -115,6 +116,22 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	if q.Group.isChild {
 		if _, err := c.native.GetGroupInfo(searchCtx, budget, traceID, groupID); err != nil {
 			return page, upstreamError("could not confirm requested group", err)
+		}
+	}
+	if q.SelectionRef != nil {
+		if err = c.authorize(searchCtx, Intent{Operation: OpGetQuery, Impact: ImpactRead, TargetGeneration: c.generation, SelectionRef: copyFilterRef(q.SelectionRef)}); err != nil {
+			return page, err
+		}
+		id, ok := c.VerifyIntResourceRef(q.SelectionRef.String(), RefKindQuery)
+		if !ok {
+			return page, invalidReference()
+		}
+		selection, err := c.native.GetQuery(searchCtx, budget, id)
+		if err != nil {
+			return page, upstreamError("could not read saved selection", err)
+		}
+		if !criteria.ApplySelection(selection) {
+			return page, apiError(ErrInvalidRequest, "expected a computer selection with a usable query", nil)
 		}
 	}
 	limit = min(limit, kscapi.MaxHostWindow-q.Offset)

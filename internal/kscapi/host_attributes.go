@@ -83,8 +83,9 @@ func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 	return nil
 }
 
-// HostCriteria has no slot for arbitrary native expressions or attribute names.
+// HostCriteria accepts typed fields and a selection read from QueriesStorage.
 type HostCriteria struct {
+	selection    string
 	SoftwareID   string
 	Name         string
 	FQDN         string
@@ -101,6 +102,9 @@ func (q HostCriteria) constrain(scope string) (string, error) {
 		if pair.value != "" {
 			parts = append(parts, fmt.Sprintf(`(%s = "%s")`, pair.field, strings.ReplaceAll(pair.value, `"`, `""`)))
 		}
+	}
+	if q.selection != "" {
+		parts = append(parts, q.selection)
 	}
 	if q.SoftwareID != "" {
 		if strings.ContainsAny(q.SoftwareID, "*?[]\x00") {
@@ -125,4 +129,51 @@ func (q HostCriteria) constrain(scope string) (string, error) {
 		return scope, nil
 	}
 	return "(&" + scope + strings.Join(parts, "") + ")", nil
+}
+
+// ApplySelection accepts only the completed expression from a computer query.
+// Property-page fragments are not equivalent to the saved selection.
+func (q *HostCriteria) ApplySelection(record QueryRecord) bool {
+	if record.Type == nil || *record.Type != QueryTypeComputer {
+		return false
+	}
+	query, _, err := optionalString(record.Data["Query"])
+	if err != nil || query == nil {
+		return false
+	}
+	value := strings.TrimSpace(*query)
+	if !oneFilter(value) {
+		return false
+	}
+	q.selection = value
+	return true
+}
+
+// Verify that the stored expression stays inside one conjunction operand.
+// Quoted parentheses and doubled quotes are data. KSC validates the grammar.
+func oneFilter(s string) bool {
+	if len(s) < 3 || s[0] != '(' || s[len(s)-1] != ')' {
+		return false
+	}
+	depth := 0
+	quoted := false
+	for i, ch := range s {
+		if ch == '"' {
+			quoted = !quoted
+			continue
+		}
+		if quoted {
+			continue
+		}
+		switch ch {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 && i != len(s)-1 {
+				return false
+			}
+		}
+	}
+	return !quoted && depth == 0
 }

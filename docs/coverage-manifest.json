@@ -4186,6 +4186,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "devices.search",
         "queries.get"
       ],
       "kscapi_present": true,

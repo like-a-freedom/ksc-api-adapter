@@ -23043,6 +23043,7 @@ components:
         group: {$ref: '#/components/schemas/GroupAnyRef'}
         recursive: {type: boolean, default: false}
         offset: {type: integer, minimum: 0, maximum: 99999, default: 0}
+        selection_ref: {type: string, minLength: 1, description: Reference from a saved computer selection. Intersected with the requested group and filters.}
         software_ref: {$ref: '#/components/schemas/SoftwareRef'}
         count_only: {type: boolean, default: false}
         limit:

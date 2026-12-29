@@ -63,3 +63,9 @@ Send `{"name":"Desk","version":"12.4"}` to `POST inventory/software/search`. Nam
 * Report an empty result as “no matching entry reported by KSC.” The timestamp `read_at` records when the adapter read KSC. Both sources leave collection time unknown. Page coverage describes the returned records. It cannot establish current software absence on the endpoint.
 
 Use the current device reference for inventory, patches and KSC product parameters. These reads recheck the agent instance and current group. A legacy `host_name` argument on the products route must match the signed device.
+
+## Read a saved computer selection
+
+Pass the `ref` from `GET queries/by-type?type=1` as `selection_ref` in `POST devices/search`. A group is required even if the [saved definition](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00282.html) already includes one. KSC applies both the current saved query and the caller's group and filters. Set `recursive` explicitly. Request `count_only` to count just that intersection.
+
+Each page rereads the selection. A selection can change between requests, particularly when its filter uses relative time. Refresh the definition and membership before acting. An event selection, blank expression or malformed outer expression fails without issuing an unrestricted search. The endpoint accepts no client-supplied native expression.
