@@ -55,6 +55,8 @@ func TestReferencedLists(t *testing.T) {
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"name":"Office"}}}`)
 		case "/api/v1.0/Tasks.ResolveTaskId":
 			writeHTTPResponse(t, w, `{"PxgRetVal":"task-1"}`)
+		case "/api/v1.0/Tasks.GetTaskGroup":
+			writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
 		case "/api/v1.0/Tasks.GetTask":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-1","DisplayName":"Deploy"}}}`)
 		default:
