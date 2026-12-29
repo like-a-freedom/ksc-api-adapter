@@ -339,6 +339,7 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/MoveDevicesRequest'}
+      description: Submit exactly the reviewed references with their device ETags and the destination ETag. Preconditions run before the move and cannot prevent a concurrent update in KSC.
       responses:
         '200':
           headers:
@@ -374,6 +375,7 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/MoveDevicesRequest'}
+      description: Counts eligible devices only. A complete proposed request is returned only when all devices can move. Policy permission alone does not establish eligibility.
       responses:
         '200':
           headers:
@@ -382,7 +384,8 @@ paths:
           description: Preview outcome
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Preview'}
+              schema: {$ref: '#/components/schemas/MovePreview'}
+        '412': {$ref: '#/components/responses/Failure'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -22808,6 +22811,40 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    MovePreview:
+      allOf:
+        - {$ref: '#/components/schemas/Preview'}
+        - type: object
+          required: [etag, current, affected_count]
+          properties:
+            proposed:
+              allOf:
+                - {$ref: '#/components/schemas/MoveDevicesRequest'}
+                - {required: [expected_target_etag, expected_etags]}
+            current:
+              type: object
+              additionalProperties: false
+              required: [targets, expected_etags, eligible, already_in_group, unavailable]
+              properties:
+                eligible: {type: integer, minimum: 0, maximum: 100}
+                already_in_group: {type: integer, minimum: 0, maximum: 100}
+                unavailable: {type: integer, minimum: 0, maximum: 100}
+                expected_etags: {type: object, additionalProperties: {type: string}}
+                targets:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [ref, status]
+                    properties:
+                      ref: {$ref: '#/components/schemas/DeviceRef'}
+                      group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+                      status: {type: string, enum: [eligible, already_in_group, unavailable]}
+                    if: {properties: {status: {const: unavailable}}}
+                    then: {not: {required: [group_ref]}}
+                    else: {required: [group_ref]}
     AccountMatchPage:
       type: object
       additionalProperties: false
@@ -23666,6 +23703,7 @@ components:
           minItems: 1
           maxItems: 100
           items: {$ref: '#/components/schemas/DeviceRef'}
+        expected_target_etag: {type: string, minLength: 1}
         expected_etags:
           type: object
           additionalProperties: {type: string}

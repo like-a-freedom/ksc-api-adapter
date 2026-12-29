@@ -250,13 +250,7 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 			missing = device.Architecture == nil
 		case DeviceGroupField:
 			if row.GroupID != nil {
-				var ref GroupRef
-				var e error
-				if *row.GroupID == 0 {
-					ref, e = encodeGroupRootRef(key, generation, RoleManaged)
-				} else {
-					ref, e = encodeGroupChildRef(key, generation, *row.GroupID)
-				}
+				ref, e := groupRecordRef(key, generation, *row.GroupID)
 				if e == nil {
 					device.Group = &DeviceGroup{Ref: ref}
 				}

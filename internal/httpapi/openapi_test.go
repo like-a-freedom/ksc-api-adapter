@@ -54,6 +54,18 @@ func TestOpenAPIContract(t *testing.T) {
 		})
 	}
 	t.Run("group writes", func(t *testing.T) { exerciseGroupCRUD(t, record) })
+	t.Run("move selection", func(t *testing.T) {
+		lab := movePeer(t)
+		const path = "/v1/devices/move/preview"
+		for _, n := range []int{24, 21} {
+			input := jsonBody(t, moveDevicesBody{TargetGroupRef: lab.group, DeviceRefs: lab.refs[:n]})
+			w := workflowRequest(lab.h, http.MethodPost, path, input)
+			if w.Code != 200 {
+				t.Fatalf("move selection HTTP %d", w.Code)
+			}
+			record(http.MethodPost, path, w, input)
+		}
+	})
 	t.Run("task list", func(t *testing.T) {
 		h, _, _ := taskListTestPeer(t, sampleTaskRow, 2, nil)
 		const path = "/v1/tasks/search"

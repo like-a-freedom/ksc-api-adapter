@@ -83,9 +83,10 @@ type DeviceUpdateInput struct {
 // MoveDevicesInput moves up to 100 devices into TargetGroupRef.
 // ExpectedETags optionally supplies per-ref fp1: ETags for all-or-nothing precheck.
 type MoveDevicesInput struct {
-	TargetGroupRef GroupRef          `json:"target_group_ref"`
-	DeviceRefs     []DeviceRef       `json:"device_refs"`
-	ExpectedETags  map[string]string `json:"expected_etags,omitempty"`
+	ExpectedTargetETag string            `json:"expected_target_etag,omitempty"`
+	TargetGroupRef     GroupRef          `json:"target_group_ref"`
+	DeviceRefs         []DeviceRef       `json:"device_refs"`
+	ExpectedETags      map[string]string `json:"expected_etags,omitempty"`
 }
 
 // WOLResult reports Wake-on-LAN acceptance for one device.

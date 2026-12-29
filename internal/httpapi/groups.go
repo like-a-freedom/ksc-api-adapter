@@ -76,11 +76,15 @@ func (h *Handler) writeJSONWithETag(w http.ResponseWriter, status int, etag stri
 }
 
 func (h *Handler) writePreviewCtx(ctx context.Context, w http.ResponseWriter, requestID string, desc adapter.OperationDescriptor, etag string, current, proposed any, affected *int, risks []adapter.RiskItem, unknowns []string) {
+	targetCount := 1
+	if affected != nil && desc.MaxTargets > 0 {
+		targetCount = *affected
+	}
 	allowed := h.policy.Authorize(ctx, adapter.Intent{
 		Operation:        desc.ID,
 		Impact:           desc.Impact,
 		TargetGeneration: h.client.TargetGeneration(),
-		TargetCount:      1,
+		TargetCount:      targetCount,
 	}) == nil
 	preview := adapter.Preview[any]{
 		Operation:      desc.ID,

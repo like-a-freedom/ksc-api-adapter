@@ -52,24 +52,17 @@ func (c *Client) buildGroupView(det kscapi.GroupDetails) (GroupView, error) {
 		UpdatedAt:       det.LastUpdate,
 		ETag:            etag.HeaderValue(),
 	}
-	// Root group 0 (Managed devices) uses grp_1_ root refs, supplied by Get.
-	if det.ID > 0 {
-		ref, err := encodeGroupChildRef(c.key, c.generation, det.ID)
-		if err != nil {
-			return GroupView{}, apiError(ErrInternalError, "could not encode group reference", err)
-		}
-		view.Ref = ref
+	ref, err := groupRecordRef(c.key, c.generation, det.ID)
+	if err != nil {
+		return GroupView{}, apiError(ErrInternalError, "could not encode group reference", err)
 	}
-	if det.ParentID > 0 {
-		parentRef, pErr := encodeGroupChildRef(c.key, c.generation, det.ParentID)
-		if pErr == nil {
-			view.ParentRef = &parentRef
+	view.Ref = ref
+	if det.ParentID >= 0 {
+		parent, err := groupRecordRef(c.key, c.generation, det.ParentID)
+		if err != nil {
+			return GroupView{}, apiError(ErrInternalError, "could not encode parent reference", err)
 		}
-	} else if det.ParentID == 0 {
-		parentRef, pErr := encodeGroupRootRef(c.key, c.generation, RoleManaged)
-		if pErr == nil {
-			view.ParentRef = &parentRef
-		}
+		view.ParentRef = &parent
 	}
 	return view, nil
 }

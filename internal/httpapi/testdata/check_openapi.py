@@ -166,6 +166,10 @@ for case in suite["Examples"]:
         check("items" in body, "missing point data")
     elif status == 200 and path == "/v1/topology/servers/{ref}":
         check(body["etag"] == headers["etag"], "secondary server etag")
+    elif status == 200 and path == "/v1/devices/move/preview":
+        current = body["current"]
+        check(body["affected_count"] == current["eligible"], "move scope")
+        check(("proposed" in body) == (current["eligible"] == len(current["targets"])), "partial move draft")
     elif status < 400:
         check(body["operation"] and body["outcome"] and body["guarantee"], "incomplete write result")
     else:

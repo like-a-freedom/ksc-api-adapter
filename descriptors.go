@@ -376,7 +376,7 @@ func CoreDescriptors() []OperationDescriptor {
 			MaxTargets:         100,
 			Secrets:            SecretsNone,
 			Evidence:           EvidenceDocumented,
-			NativeMethods:      []string{"HostGroup.MoveHostsToGroup"},
+			NativeMethods:      []string{"HostGroup.MoveHostsToGroup", "HostGroup.GetHostInfo", "HostGroup.GetGroupInfoEx", "HostGroup.FindHosts", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"},
 		},
 		{
 			ID:                 OpUpdateDevice,

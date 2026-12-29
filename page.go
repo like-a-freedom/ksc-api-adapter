@@ -83,12 +83,6 @@ func (c *Client) observedGroup(ctx context.Context, op Operation, id int) (*Grou
 	if err := c.authorize(ctx, Intent{Operation: op, Impact: ImpactRead, TargetGeneration: c.generation, ResolvedGroupID: new(id)}); err != nil {
 		return nil, err
 	}
-	var ref GroupRef
-	var err error
-	if id == 0 {
-		ref, err = encodeGroupRootRef(c.key, c.generation, RoleManaged)
-	} else {
-		ref, err = encodeGroupChildRef(c.key, c.generation, id)
-	}
+	ref, err := groupRecordRef(c.key, c.generation, id)
 	return &ref, err
 }

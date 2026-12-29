@@ -12,24 +12,14 @@ import (
 
 // resolveDevice verifies the identity witness before authorizing a resolved target.
 func (c *Client) resolveDevice(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, ref DeviceRef, op Operation, impact Impact) (kscapi.HostRow, error) {
-	if err := c.authorize(ctx, Intent{Operation: op, Impact: impact, TargetGeneration: c.generation, RequestedDevice: new(ref)}); err != nil {
-		return kscapi.HostRow{}, err
-	}
-	host, instance, err := decodeDeviceRef(c.key, c.generation, ref)
+	rows, err := c.verifiedDevices(ctx, budget, traceID, []DeviceRef{ref}, op, impact)
 	if err != nil {
 		return kscapi.HostRow{}, err
 	}
-	row, err := c.native.GetHostInfo(ctx, budget, traceID, host, []string{"KLHST_WKS_DN", "KLHST_WKS_GROUPID", "KLHST_INSTANCEID", "KLVSRV_ID"})
-	if err != nil {
-		return kscapi.HostRow{}, upstreamError("could not resolve device", err)
-	}
-	if row.HostName != host || row.InstanceID == nil || *row.InstanceID != instance || row.GroupID == nil || *row.GroupID < 0 || row.VServerID == nil || *row.VServerID != 0 {
+	if rows[0].GroupID == nil {
 		return kscapi.HostRow{}, apiError(ErrNotFound, "requested resource is unavailable", nil)
 	}
-	if err := c.authorize(ctx, Intent{Operation: op, Impact: impact, TargetGeneration: c.generation, RequestedDevice: new(ref), ResolvedGroupID: new(*row.GroupID)}); err != nil {
-		return kscapi.HostRow{}, err
-	}
-	return row, nil
+	return rows[0], nil
 }
 
 // Fingerprint returns the current strong fp1: ETag for ref using the live group ID
@@ -175,6 +165,11 @@ func (d *Devices) Move(ctx context.Context, input MoveDevicesInput) (out BulkWri
 	if input.TargetGroupRef.IsZero() || len(input.DeviceRefs) == 0 || len(input.DeviceRefs) > 100 {
 		return BulkWriteOutcome{}, apiError(ErrInvalidRequest, "target_group_ref and 1..100 device_refs are required", nil)
 	}
+	if input.ExpectedTargetETag != "" {
+		if _, err := ParseStrongETag(input.ExpectedTargetETag); err != nil {
+			return BulkWriteOutcome{}, apiError(ErrInvalidRequest, "expected_target_etag must be a strong ETag", err)
+		}
+	}
 	refs = append(refs, input.TargetGroupRef.String())
 	seen := make(map[string]bool, len(input.DeviceRefs))
 	for _, ref := range input.DeviceRefs {
@@ -217,42 +212,51 @@ func (d *Devices) Move(ctx context.Context, input MoveDevicesInput) (out BulkWri
 	if err := c.authorize(opCtx, Intent{Operation: OpMoveDevices, Impact: ImpactUpdate, TargetGeneration: c.generation, RequestedGroup: new(input.TargetGroupRef), ResolvedGroupID: new(targetID)}); err != nil {
 		return BulkWriteOutcome{}, err
 	}
+	if len(input.DeviceRefs) > 1 {
+		budget.ReserveRPCs = min(2, budget.MaxRPCs)
+	}
+	current, err := c.verifiedDevices(opCtx, budget, trace.ID, input.DeviceRefs, OpMoveDevices, ImpactUpdate)
+	if err != nil {
+		return BulkWriteOutcome{}, err
+	}
 	hosts := make([]string, 0, len(input.DeviceRefs))
-	for _, ref := range input.DeviceRefs {
-		info, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
-		if err != nil {
-			return BulkWriteOutcome{}, err
+	for i, ref := range input.DeviceRefs {
+		info := current[i]
+		if info.GroupID == nil {
+			return BulkWriteOutcome{}, apiError(ErrNotFound, "device no longer available", nil)
 		}
-		host := info.HostName
-		if expected, ok := input.ExpectedETags[ref.String()]; ok && expected != "" {
-			gid := 0
-			if info.GroupID != nil {
-				gid = *info.GroupID
+		if expected := input.ExpectedETags[ref.String()]; expected != "" {
+			if info.DisplayName == nil {
+				return BulkWriteOutcome{}, apiError(ErrPreconditionFailed, "cannot verify device name", nil)
 			}
-			dn := ""
-			if info.DisplayName != nil {
-				dn = *info.DisplayName
-			}
-			actual, err := DeviceFingerprintETag(gid, dn)
-			if err != nil {
-				return BulkWriteOutcome{}, apiError(ErrInternalError, "could not compute device ETag", err)
+			actual, e := DeviceFingerprintETag(*info.GroupID, *info.DisplayName)
+			if e != nil {
+				return BulkWriteOutcome{}, apiError(ErrInternalError, "could not compute device ETag", e)
 			}
 			if actual.HeaderValue() != expected {
 				return BulkWriteOutcome{}, apiError(ErrPreconditionFailed, "device state changed before bulk move", nil)
 			}
 		}
-		hosts = append(hosts, host)
+		if *info.GroupID != targetID {
+			hosts = append(hosts, info.HostName)
+		}
 	}
-	mutationErr := c.native.MoveHostsToGroup(opCtx, budget, trace.ID, targetID, hosts)
+	if err = c.checkMoveDestination(opCtx, budget, trace.ID, targetID, input.ExpectedTargetETag); err != nil {
+		return BulkWriteOutcome{}, err
+	}
+	var mutationErr error
+	if len(hosts) > 0 {
+		mutationErr = c.native.MoveHostsToGroup(opCtx, budget, trace.ID, targetID, hosts)
+	}
 	if mutationErr != nil && !coreWriteUncertain(mutationErr) {
 		return BulkWriteOutcome{}, upstreamError("could not move devices", mutationErr)
 	}
 	targets := make([]TargetOutcome, 0, len(input.DeviceRefs))
 	counts := OutcomeCounts{}
-	for _, ref := range input.DeviceRefs {
-		row, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
+	observed, verifyErr := c.verifiedDevices(opCtx, budget, trace.ID, input.DeviceRefs, OpMoveDevices, ImpactUpdate)
+	for i, ref := range input.DeviceRefs {
 		outcome := OutcomeUnknown
-		if err == nil && *row.GroupID == targetID {
+		if verifyErr == nil && observed[i].GroupID != nil && *observed[i].GroupID == targetID {
 			outcome = OutcomeSucceeded
 			counts.Succeeded++
 		} else {

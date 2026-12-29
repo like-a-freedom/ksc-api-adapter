@@ -63,6 +63,7 @@
         "ad.child_computers.list",
         "ad.child_ous.list",
         "ad.groups.list",
+        "devices.move",
         "devices.search",
         "groups.children.list",
         "scan_ranges.list"
@@ -83,6 +84,7 @@
         "ad.child_computers.list",
         "ad.child_ous.list",
         "ad.groups.list",
+        "devices.move",
         "devices.search",
         "groups.children.list",
         "scan_ranges.list"
@@ -597,6 +599,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "devices.move",
         "devices.search",
         "groups.create",
         "groups.get",
@@ -1490,6 +1493,7 @@
         "devices.get",
         "devices.inventory.patches.list",
         "devices.inventory.products.list",
+        "devices.move",
         "devices.software.read",
         "devices.tags.get",
         "devices.task_events.list",
@@ -1509,6 +1513,7 @@
       "effective_disposition": "expose",
       "mapping_status": "descriptor",
       "descriptor_ids": [
+        "devices.move",
         "devices.search"
       ],
       "kscapi_present": true,

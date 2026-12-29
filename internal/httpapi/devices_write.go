@@ -11,9 +11,10 @@ import (
 )
 
 type moveDevicesBody struct {
-	TargetGroupRef string            `json:"target_group_ref"`
-	DeviceRefs     []string          `json:"device_refs"`
-	ExpectedETags  map[string]string `json:"expected_etags,omitempty"`
+	ExpectedTargetETag string            `json:"expected_target_etag,omitempty"`
+	TargetGroupRef     string            `json:"target_group_ref"`
+	DeviceRefs         []string          `json:"device_refs"`
+	ExpectedETags      map[string]string `json:"expected_etags,omitempty"`
 }
 
 func (h *Handler) serveDevicesMove(w *responseWriter, r *http.Request, requestID string) {
@@ -26,9 +27,9 @@ func (h *Handler) serveDevicesMove(w *responseWriter, r *http.Request, requestID
 		return
 	}
 	executeWritePipeline(w, r, requestID, body.TargetGroupRef, WritePipelineConfig{
-		TargetGeneration:   h.client.TargetGeneration(),
-		KSCAccount:         h.kscAccount,
-		IsBulk:             true,
+		TargetGeneration: h.client.TargetGeneration(),
+		KSCAccount:       h.kscAccount,
+		IsBulk:           true, TargetCount: len(body.DeviceRefs),
 		TargetRefs:         body.DeviceRefs,
 		AsyncActionMaxWait: h.asyncActionMaxWait,
 		Descriptor:         desc,
@@ -65,9 +66,10 @@ func (h *Handler) serveDevicesMove(w *responseWriter, r *http.Request, requestID
 				drefs = append(drefs, parsed)
 			}
 			out, err := h.client.Devices().Move(ctx, adapter.MoveDevicesInput{
-				TargetGroupRef: target,
-				DeviceRefs:     drefs,
-				ExpectedETags:  body.ExpectedETags,
+				ExpectedTargetETag: body.ExpectedTargetETag,
+				TargetGroupRef:     target,
+				DeviceRefs:         drefs,
+				ExpectedETags:      body.ExpectedETags,
 			})
 			return out, "", out.Outcome, out.Guarantee, nil, http.StatusOK, err
 		},
@@ -97,21 +99,33 @@ func (h *Handler) serveDevicesMovePreview(w *responseWriter, r *http.Request, re
 		}
 		devices[i] = ref
 	}
-	if _, err := h.client.Groups().Get(r.Context(), group); err != nil {
+	target, err := h.client.Groups().Get(r.Context(), group)
+	if err != nil {
 		h.writeOperationError(w, requestID, err)
 		return
 	}
-	tags := make(map[string]string, len(devices))
-	for _, ref := range devices {
-		tag, err := h.client.Devices().Fingerprint(r.Context(), ref)
-		if err != nil {
-			h.writeOperationError(w, requestID, err)
+	current, err := h.client.Devices().InspectMove(r.Context(), group, devices)
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	for ref, expected := range body.ExpectedETags {
+		if current.ExpectedETags[ref] != expected {
+			h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrPreconditionFailed})
 			return
 		}
-		tags[ref.String()] = tag.HeaderValue()
 	}
-	count := len(devices)
-	h.writePreviewCtx(r.Context(), w, requestID, desc, "", map[string]any{"expected_etags": tags}, body, &count, nil, nil)
+	if body.ExpectedTargetETag != "" && body.ExpectedTargetETag != target.ETag {
+		h.writeOperationError(w, requestID, &adapter.Error{Code: adapter.ErrPreconditionFailed})
+		return
+	}
+	var proposed any
+	if current.Eligible == len(devices) {
+		body.ExpectedTargetETag = target.ETag
+		body.ExpectedETags = current.ExpectedETags
+		proposed = body
+	}
+	h.writePreviewCtx(r.Context(), w, requestID, desc, target.ETag, current, proposed, &current.Eligible, nil, []string{"effective_policy_changes", "inherited_task_changes"})
 }
 
 func (h *Handler) validateMove(w *responseWriter, requestID string, desc adapter.OperationDescriptor, body moveDevicesBody, execute bool) bool {
@@ -121,6 +135,11 @@ func (h *Handler) validateMove(w *responseWriter, requestID string, desc adapter
 	}
 	if strings.TrimSpace(body.TargetGroupRef) == "" || len(body.DeviceRefs) == 0 || len(body.DeviceRefs) > desc.MaxTargets {
 		return reject(adapter.ErrInvalidRequest)
+	}
+	if body.ExpectedTargetETag != "" {
+		if _, err := adapter.ParseStrongETag(body.ExpectedTargetETag); err != nil {
+			return reject(adapter.ErrInvalidRequest)
+		}
 	}
 	seen := make(map[string]bool, len(body.DeviceRefs))
 	for _, ref := range body.DeviceRefs {

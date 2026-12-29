@@ -182,6 +182,18 @@ func encodeGroupRootRef(key ReferenceKey, generation string, role RootRole) (Gro
 	return GroupRef{text: value, role: role}, nil
 }
 
+// groupRecordRef uses the same canonical roots as ResolveGroupID.
+func groupRecordRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
+	switch id {
+	case 0:
+		return encodeGroupRootRef(key, generation, RoleManaged)
+	case 1:
+		return encodeGroupRootRef(key, generation, RoleUnassigned)
+	default:
+		return encodeGroupChildRef(key, generation, id)
+	}
+}
+
 func encodeGroupChildRef(key ReferenceKey, generation string, id int) (GroupRef, error) {
 	if id <= 0 {
 		return GroupRef{}, invalidReference()

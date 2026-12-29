@@ -103,3 +103,11 @@ The value under `version` is the reported build. A Network Agent 17.0.0.3992 can
 Submit the exact SAM login or principal name to `POST device-users/search`, for example `{"login":"j.doe","domain":"SALES"}`. The SAM domain is optional. This searches the [current server's accounts](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00119.html). Resolve any ambiguity before using a candidate. The account reference is for device lookups only.
 
 At `POST devices/search` supply the usual group and `user` with that `ref` and an explicit `relation`. Use `owner` for the [recorded owner](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00012.html), or `open_session` for a [reported open session](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00014.html). A user can have multiple devices. An empty session search is inconclusive about ownership.
+
+## Move a fixed set of devices
+
+Send a destination `target_group_ref` and 1–100 distinct `device_refs` to `POST devices/move/preview`. Inspect `current.targets` in request order. The preview counts only eligible devices. A missing or replaced installation has status `unavailable`. If any device is unavailable or already belongs to the destination, the preview omits `proposed`. Choose the intended set explicitly and preview it again.
+
+Review inherited tasks and policies separately. `would_be_allowed` reports the configured capability. It cannot predict downstream changes. When the scope is correct, send `proposed` to `POST devices/move` without an If-Match header. It includes a destination fingerprint of the name and parent and one fingerprint per device covering group and display name. Legacy callers can omit the destination check. These checks do not lock KSC or cover changes to group membership or assignment rules.
+
+A successful reread confirms the device group at that point in time. Reconcile unknown items individually using the returned links before considering a new request. The adapter does not replay the [move](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00560_a0983a9e1fa09f4e2cd741cf4bdb5ec92.html).

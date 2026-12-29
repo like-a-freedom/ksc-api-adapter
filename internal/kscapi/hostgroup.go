@@ -66,6 +66,7 @@ const MaxHostWindow = 100000
 
 // FindHostsRequest describes one bounded native host search.
 type FindHostsRequest struct {
+	explicitHosts        []string
 	DisplayNameAscending *bool
 	Criteria             HostCriteria
 	GroupID              int
@@ -170,7 +171,9 @@ func (c *Client) findHosts(ctx context.Context, budget *Budget, traceID [16]byte
 		ParamRowsLimit: min(MaxHostWindow+1, req.RowsLimit+req.Offset),
 	}
 	filter := fmt.Sprintf("(%s = %d)", AttrGroupID, req.GroupID)
-	if len(req.Descendants) > 0 {
+	if len(req.explicitHosts) > 0 {
+		filter = explicitHostFilter(req.explicitHosts)
+	} else if len(req.Descendants) > 0 {
 		var groups strings.Builder
 		groups.WriteString("(|" + filter)
 		for _, id := range req.Descendants {
