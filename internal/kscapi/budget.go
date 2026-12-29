@@ -36,6 +36,25 @@ func (b *Budget) RemainingOrdinaryRPCs() int {
 	return remaining
 }
 
+// ReserveForChunkedReads ensures enough cleanup reserve slots, reserve bytes,
+// and ordinary RPCs remain for chunks of FindHosts, GetItemsChunk, and Release
+// (3 RPCs and at least 2 reserve bytes per chunk). It leaves b unchanged and
+// returns false if the budget cannot accommodate every chunk.
+func (b *Budget) ReserveForChunkedReads(chunks int) bool {
+	if !b.valid() || chunks <= 0 || chunks > (b.MaxRPCs-b.reserveRPCs)/3 {
+		return false
+	}
+	neededReserve := max(b.reserveRPCs+chunks, b.ReserveRPCs)
+	if neededReserve > b.MaxRPCs || b.ReserveBytes-b.reserveBytes < int64(2*chunks) {
+		return false
+	}
+	if (b.MaxRPCs-neededReserve)-(b.UsedRPCs-b.reserveRPCs) < 2*chunks {
+		return false
+	}
+	b.ReserveRPCs = neededReserve
+	return true
+}
+
 func (b *Budget) valid() bool {
 	return b != nil && b.MaxRPCs > 0 && b.MaxBytes > 0 && b.ReserveRPCs >= 0 && b.ReserveBytes >= 0 &&
 		b.ReserveRPCs <= b.MaxRPCs && b.ReserveBytes <= b.MaxBytes && b.UsedRPCs >= 0 && b.UsedBytes >= 0 &&

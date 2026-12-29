@@ -849,6 +849,11 @@ func (d *Deployments) readFixedAssignment(ctx context.Context, b *kscapi.Budget,
 	if len(ids) == 0 {
 		return assignment, nil
 	}
+	chunks := (len(configured) + deploymentAssignmentTargetLimit - 1) / deploymentAssignmentTargetLimit
+	if !b.ReserveForChunkedReads(chunks) {
+		assignment.Issue = "fixed_target_identity_unavailable"
+		return assignment, nil
+	}
 	allTargets := make([]DeploymentTaskTarget, 0, len(configured))
 	allRefs := make([]DeviceRef, 0, len(configured))
 	for start := 0; start < len(configured); start += deploymentAssignmentTargetLimit {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -1081,6 +1082,363 @@ func TestDeploymentManualInstallationFailsBeforeAddTaskOnKnownBudgetShortfall(t 
 		}
 		if got := countHTTPCalls(peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
 			t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+		}
+	})
+}
+
+func TestDeploymentRunPreviewExactTargetChunkedCoverage(t *testing.T) {
+	extractRequestedHosts := func(filter string) []string {
+		const prefix = `(KLHST_WKS_HOSTNAME = "`
+		var out []string
+		rest := filter
+		for {
+			idx := strings.Index(rest, prefix)
+			if idx < 0 {
+				return out
+			}
+			rest = rest[idx+len(prefix):]
+			end := strings.IndexByte(rest, '"')
+			if end < 0 {
+				return out
+			}
+			out = append(out, rest[:end])
+			rest = rest[end+1:]
+		}
+	}
+
+	type previewResponse struct {
+		Task struct {
+			Assignment struct {
+				Kind             string            `json:"kind"`
+				Coverage         string            `json:"coverage"`
+				IdentityVerified bool              `json:"identity_verified"`
+				ConfiguredCount  *int              `json:"configured_count"`
+				VerifiedCount    *int              `json:"verified_count"`
+				TargetsTruncated bool              `json:"targets_truncated"`
+				Targets          []json.RawMessage `json:"targets"`
+			} `json:"assignment"`
+		} `json:"task"`
+		AssignmentMode  string `json:"assignment_mode"`
+		SelectedCount   int    `json:"selected_count"`
+		AdditionalCount *int   `json:"additional_count"`
+		MissingCount    *int   `json:"missing_count"`
+		CanRun          bool   `json:"can_run"`
+		BlockingReason  string `json:"blocking_reason"`
+	}
+
+	newLab := func(t *testing.T, assignedCount int, limits adapter.Limits) (*Handler, *adapter.Client, *kscapitest.Peer, adapter.ResourceRef, []adapter.DeviceRef) {
+		t.Helper()
+
+		type hostSpec struct {
+			host     string
+			instance string
+		}
+		hosts := make([]hostSpec, 0, assignedCount)
+		hostList := make([]map[string]any, 0, assignedCount)
+		byName := make(map[string]map[string]any, assignedCount)
+		for i := range assignedCount {
+			hs := hostSpec{
+				host:     fmt.Sprintf("chunked-host-%03d", i),
+				instance: fmt.Sprintf("chunked-inst-%03d", i),
+			}
+			hosts = append(hosts, hs)
+			hostList = append(hostList, map[string]any{
+				"type": "params",
+				"value": map[string]any{
+					"HostName":    hs.host,
+					"Preliminary": false,
+				},
+			})
+			byName[hs.host] = map[string]any{
+				"KLHST_WKS_HOSTNAME": hs.host,
+				"KLHST_INSTANCEID":   hs.instance,
+				"KLVSRV_ID":          0,
+				"KLHST_WKS_GROUPID":  1,
+				"KLHST_WKS_DN":       "Linux endpoint " + hs.host,
+				"KLHST_WKS_OS_NAME":  "Linux",
+				"KLHST_WKS_PTYPE":    6,
+				"KLHST_WKS_STATUS":   4,
+			}
+		}
+		taskDataBytes, err := json.Marshal(map[string]any{
+			"PxgRetVal": map[string]any{
+				"TASKSCH_TYPE": 0,
+				"TASK_INFO_PARAMS": map[string]any{
+					"DisplayName":                     deploymentTestName,
+					"PRTS_TASK_GROUPID":               -1,
+					"PRTS_TASK_TARGET_COMPUTERS_TYPE": 1,
+					"klprts-TaskScheduleSubtype":      256,
+					"HostList":                        hostList,
+				},
+				"TASK_ADDITIONAL_PARAMS": map[string]any{
+					"KLTSKDPL_PACKAGE_PRODUCT":              19,
+					"KLTSK_RI_CHECK_OS":                     true,
+					"KLTSK_RI_USE_NAGENT":                   true,
+					"KLTSK_RI_USE_SHARE":                    false,
+					"KLTSK_RI_USE_SHARE_SRV":                false,
+					"KLTSK_RI_USE_SHARE_UA":                 false,
+					"KLTSK_RU_REBOOT_IMMEDIATELY":           false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":        false,
+					"KLTSK_RU_FORCE_APPS_CLOSED":            false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD": 0,
+					"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":   0,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("marshal task data: %v", err)
+		}
+
+		var (
+			mu        sync.Mutex
+			accSeq    int
+			accessors = make(map[string][]map[string]any)
+		)
+		peer := kscapitest.NewPeer(t)
+		peer.On(http.MethodPost, func(w http.ResponseWriter, r *http.Request, call kscapitest.Call) {
+			switch call.Method {
+			case "/api/v1.0/Session.StartSession":
+				kscapitest.WriteSession(t, w, "test-workflow")
+			case "/api/v1.0/Session.EndSession", "/api/v1.0/ChunkAccessor.Release":
+				writeHTTPResponse(t, w, `{}`)
+			case "/api/v1.0/HostGroup.GroupIdGroups":
+				writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+			case "/api/v1.0/HostGroup.GroupIdUnassigned":
+				writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
+			case "/api/v1.0/HostGroup.GetGroupInfoEx":
+				var in struct {
+					ID int `json:"nGroupId"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Error(decErr)
+				}
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":{"id":%d,"parentId":-1,"name":"Group %d","KLGRP_CHLDGRP_CNT":0,"KLGRP_CHLDHST_CNT":0}}`, in.ID, in.ID))
+			case "/api/v1.0/PackagesApi.GetPackageInfo2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"12.2","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+			case "/api/v1.0/HostGroup.FindHosts":
+				var in struct {
+					Filter string `json:"wstrFilter"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode FindHosts: %v", decErr)
+					return
+				}
+				names := extractRequestedHosts(in.Filter)
+				rows := make([]map[string]any, 0, len(names))
+				for _, name := range names {
+					row, ok := byName[name]
+					if !ok {
+						t.Errorf("FindHosts requested unknown host %q", name)
+						continue
+					}
+					rows = append(rows, row)
+				}
+				mu.Lock()
+				accSeq++
+				accID := fmt.Sprintf("acc-chunk-%d", accSeq)
+				accessors[accID] = rows
+				mu.Unlock()
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":%d,"strAccessor":%q}`, len(rows), accID))
+			case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+				var in struct {
+					Accessor string `json:"strAccessor"`
+					Start    int    `json:"nStart"`
+					Count    int    `json:"nCount"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode GetItemsChunk: %v", decErr)
+					return
+				}
+				mu.Lock()
+				rows := accessors[in.Accessor]
+				mu.Unlock()
+				if in.Start >= len(rows) {
+					kscapitest.WriteChunk(t, w, nil)
+					return
+				}
+				end := min(in.Start+in.Count, len(rows))
+				kscapitest.WriteChunk(t, w, rows[in.Start:end])
+			case "/api/v1.0/Tasks.GetTaskGroup":
+				writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+			case "/api/v1.0/Tasks.GetTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
+			case "/api/v1.0/Tasks.GetTaskData":
+				writeHTTPResponse(t, w, string(taskDataBytes))
+			case "/api/v1.0/Tasks.GetTaskStartEvent":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
+			case "/api/v1.0/Tasks.GetTaskStatistics2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			case "/api/v1.0/Tasks.RunTask":
+				writeHTTPResponse(t, w, `{}`)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops := []string{"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get"}
+		policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+			TargetGeneration:  workflowScope,
+			AllowOperations:   ops,
+			RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := adapter.NewClient(adapter.Config{
+			Endpoint:         peer.Endpoint(),
+			TargetGeneration: workflowScope,
+			ReferenceKey:     key,
+			RootCAs:          peer.CertPool(),
+			Limits:           limits,
+			Credentials: func(context.Context) (adapter.Credentials, error) {
+				return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+			},
+			Authorize: policy.Authorize,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeHTTPTestClient(t, client) })
+		h, err := NewHandler(HandlerConfig{
+			Client:      client,
+			BearerToken: bearerCanary,
+			MaxInFlight: 4,
+			MaxQueue:    4,
+			Policy:      policy,
+			Logger:      slog.New(slog.DiscardHandler),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkgRef, err := client.EncodeIntResourceRef(adapter.RefKindPackage, 19)
+		if err != nil {
+			t.Fatalf("EncodeIntResourceRef(package): %v", err)
+		}
+		if _, err := client.Deployments().Package(t.Context(), pkgRef); err != nil {
+			t.Fatalf("warm session via Package: %v", err)
+		}
+		taskRef, err := client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+		if err != nil {
+			t.Fatalf("EncodeResourceRef(task): %v", err)
+		}
+		selected := make([]adapter.DeviceRef, 0, 24)
+		for _, hs := range hosts[:24] {
+			selected = append(selected, makeSignedTestDeviceRef(t, key, workflowScope, hs.host, hs.instance))
+		}
+		return h, client, peer, taskRef, selected
+	}
+
+	t.Run("100_assigned_default_budget", func(t *testing.T) {
+		h, _, peer, taskRef, selected := newLab(t, 100, adapter.Limits{})
+		callStart := len(peer.Calls())
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: selected})
+		rec := workflowRequest(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run/preview", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", rec.Code, rec.Body.String())
+		}
+		var got previewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if got.CanRun || got.BlockingReason != "fixed_assignment_does_not_match_selected_targets" {
+			t.Fatalf("can_run=%v blocking_reason=%q, want false/fixed_assignment_does_not_match_selected_targets: %s", got.CanRun, got.BlockingReason, rec.Body.String())
+		}
+		if got.AdditionalCount == nil || *got.AdditionalCount != 76 || got.MissingCount == nil || *got.MissingCount != 0 {
+			t.Fatalf("additional=%v missing=%v, want 76/0: %s", got.AdditionalCount, got.MissingCount, rec.Body.String())
+		}
+		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/HostGroup.FindHosts"); calls != 1 {
+			t.Fatalf("FindHosts calls = %d, want 1", calls)
+		}
+	})
+
+	t.Run("101_assigned_default_budget", func(t *testing.T) {
+		h, _, peer, taskRef, selected := newLab(t, 101, adapter.Limits{})
+		callStart := len(peer.Calls())
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: selected})
+		rec := workflowRequest(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run/preview", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", rec.Code, rec.Body.String())
+		}
+		var got previewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if got.CanRun || got.BlockingReason != "fixed_assignment_does_not_match_selected_targets" {
+			t.Fatalf("can_run=%v blocking_reason=%q, want false/fixed_assignment_does_not_match_selected_targets: %s", got.CanRun, got.BlockingReason, rec.Body.String())
+		}
+		if got.AdditionalCount == nil || *got.AdditionalCount != 77 || got.MissingCount == nil || *got.MissingCount != 0 {
+			t.Fatalf("additional=%v missing=%v, want 77/0: %s", got.AdditionalCount, got.MissingCount, rec.Body.String())
+		}
+		if !got.Task.Assignment.TargetsTruncated || len(got.Task.Assignment.Targets) != 100 {
+			t.Fatalf("targets_truncated=%v len(targets)=%d, want true/100", got.Task.Assignment.TargetsTruncated, len(got.Task.Assignment.Targets))
+		}
+		if got.Task.Assignment.VerifiedCount == nil || *got.Task.Assignment.VerifiedCount != 101 || got.Task.Assignment.ConfiguredCount == nil || *got.Task.Assignment.ConfiguredCount != 101 {
+			t.Fatalf("verified=%v configured=%v, want 101/101", got.Task.Assignment.VerifiedCount, got.Task.Assignment.ConfiguredCount)
+		}
+		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/HostGroup.FindHosts"); calls != 2 {
+			t.Fatalf("FindHosts calls = %d, want 2", calls)
+		}
+	})
+
+	t.Run("500_assigned_default_budget_fails_closed_unknown_counts", func(t *testing.T) {
+		h, _, peer, taskRef, selected := newLab(t, 500, adapter.Limits{})
+		callStart := len(peer.Calls())
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: selected})
+		rec := workflowRequest(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run/preview", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", rec.Code, rec.Body.String())
+		}
+		var got previewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if got.CanRun || got.BlockingReason != "assignment_not_verifiable" {
+			t.Fatalf("can_run=%v blocking_reason=%q, want false/assignment_not_verifiable: %s", got.CanRun, got.BlockingReason, rec.Body.String())
+		}
+		if got.AdditionalCount != nil || got.MissingCount != nil {
+			t.Fatalf("additional=%v missing=%v, want nil/nil: %s", got.AdditionalCount, got.MissingCount, rec.Body.String())
+		}
+		if got.Task.Assignment.VerifiedCount != nil || got.Task.Assignment.ConfiguredCount == nil || *got.Task.Assignment.ConfiguredCount != 500 {
+			t.Fatalf("verified=%v configured=%v, want nil/500", got.Task.Assignment.VerifiedCount, got.Task.Assignment.ConfiguredCount)
+		}
+		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/Tasks.RunTask"); calls != 0 {
+			t.Fatalf("Tasks.RunTask calls = %d, want 0", calls)
+		}
+		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/HostGroup.FindHosts"); calls != 0 {
+			t.Fatalf("FindHosts calls = %d, want 0 (should fail closed before chunk reads)", calls)
+		}
+	})
+
+	t.Run("500_assigned_larger_budget_compares_all_chunks", func(t *testing.T) {
+		h, _, peer, taskRef, selected := newLab(t, 500, adapter.Limits{MaxRPCs: 32})
+		callStart := len(peer.Calls())
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "exact_targets", TargetRefs: selected})
+		rec := workflowRequest(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run/preview", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", rec.Code, rec.Body.String())
+		}
+		var got previewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		if got.CanRun || got.BlockingReason != "fixed_assignment_does_not_match_selected_targets" {
+			t.Fatalf("can_run=%v blocking_reason=%q, want false/fixed_assignment_does_not_match_selected_targets: %s", got.CanRun, got.BlockingReason, rec.Body.String())
+		}
+		if got.AdditionalCount == nil || *got.AdditionalCount != 476 || got.MissingCount == nil || *got.MissingCount != 0 {
+			t.Fatalf("additional=%v missing=%v, want 476/0: %s", got.AdditionalCount, got.MissingCount, rec.Body.String())
+		}
+		if !got.Task.Assignment.TargetsTruncated || len(got.Task.Assignment.Targets) != 100 {
+			t.Fatalf("targets_truncated=%v len(targets)=%d, want true/100", got.Task.Assignment.TargetsTruncated, len(got.Task.Assignment.Targets))
+		}
+		if got.Task.Assignment.VerifiedCount == nil || *got.Task.Assignment.VerifiedCount != 500 || got.Task.Assignment.ConfiguredCount == nil || *got.Task.Assignment.ConfiguredCount != 500 {
+			t.Fatalf("verified=%v configured=%v, want 500/500", got.Task.Assignment.VerifiedCount, got.Task.Assignment.ConfiguredCount)
+		}
+		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/HostGroup.FindHosts"); calls != 5 {
+			t.Fatalf("FindHosts calls = %d, want 5", calls)
 		}
 	})
 }
