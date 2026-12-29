@@ -342,11 +342,13 @@ func (h *Handler) serveGetUpdateAgentsDisplayInfoForHost(w *responseWriter, r *h
 	if !h.decodeReadInput(w, r, requestID, &body) {
 		return
 	}
-	host := ref
 	device, verified := h.client.VerifyDeviceRef(ref)
-	if verified {
-		host, _ = h.client.ResolveDeviceID(ref)
-	} else if strings.HasPrefix(ref, "dev_") || strings.HasPrefix(ref, string(adapter.RefKindHostRecord)) {
+	if !verified {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	host, resolved := h.client.ResolveDeviceID(ref)
+	if !resolved {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
 		return
 	}
@@ -355,9 +357,6 @@ func (h *Handler) serveGetUpdateAgentsDisplayInfoForHost(w *responseWriter, r *h
 		return
 	}
 	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
-		if verified {
-			return h.client.Delivery().PointsForDevice(ctx, device)
-		}
-		return h.client.Delivery().GetUpdateAgentsDisplayInfoForHost(ctx, host)
+		return h.client.Delivery().PointsForDevice(ctx, device)
 	})
 }
