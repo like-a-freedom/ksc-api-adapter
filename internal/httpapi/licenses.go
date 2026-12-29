@@ -420,11 +420,35 @@ func (h *Handler) serveTryToInstallLicForSaas2(w *responseWriter, r *http.Reques
 }
 
 func (h *Handler) serveLicenseObservations(w *responseWriter, r *http.Request, requestID string) {
-	var input adapter.PageRequest
+	var input struct {
+		View       string              `json:"view,omitempty"`
+		LicenseRef adapter.ResourceRef `json:"license_ref,omitempty"`
+		Offset     int                 `json:"offset,omitempty"`
+		Limit      *int                `json:"limit,omitempty"`
+	}
 	if !h.decodeQuery(w, r, requestID, &input) {
 		return
 	}
-	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Licensing().Search(ctx, input) })
+	switch input.View {
+	case "":
+		if !input.LicenseRef.IsZero() {
+			WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "license_ref requires the hosts view", requestID, "license_ref", nil)
+			return
+		}
+		h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
+			return h.client.Licensing().Search(ctx, adapter.PageRequest{Offset: input.Offset, Limit: input.Limit})
+		})
+	case "hosts":
+		if input.LicenseRef.IsZero() {
+			WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "license_ref is required for the hosts view", requestID, "license_ref", nil)
+			return
+		}
+		h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
+			return h.client.Licensing().AssignedHosts(ctx, input.LicenseRef, adapter.PageRequest{Offset: input.Offset, Limit: input.Limit})
+		})
+	default:
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid license view", requestID, "view", nil)
+	}
 }
 func licenseFunctionality(r *http.Request) (uint32, bool) {
 	n, ok := singleQueryInt(r, "functionality", 1)
