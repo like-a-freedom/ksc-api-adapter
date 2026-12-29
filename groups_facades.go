@@ -135,7 +135,25 @@ func (g *Groups) UpdateHostsMultiple(ctx context.Context, params map[string]any)
 	})
 }
 
-func (g *Groups) RemoveHost(ctx context.Context, ref DeviceRef, expectedHostName string) (out WriteOutcome[struct{}], resultErr error) {
+// Deprecated: RemoveHost cannot safely bind a host name to a signed device
+// reference and returns ErrInvalidRequest without issuing an RPC. Use
+// RemoveDeviceHost instead.
+func (g *Groups) RemoveHost(ctx context.Context, hostName string) error {
+	if g == nil || g.client == nil {
+		return configError("group operations require a configured client", nil)
+	}
+	if ctx == nil {
+		return apiError(ErrInvalidRequest, "context is required", nil)
+	}
+	if strings.TrimSpace(hostName) == "" {
+		return apiError(ErrInvalidRequest, "host_name is required", nil)
+	}
+	return apiError(ErrInvalidRequest, "host-name-only removal cannot be bound to a signed device reference; use RemoveDeviceHost(ctx, ref, expectedHostName, opts)", nil)
+}
+
+// RemoveDeviceHost removes one verified device host after checking its signed
+// reference, current ETag, agent instance, group authorization, and host name.
+func (g *Groups) RemoveDeviceHost(ctx context.Context, ref DeviceRef, expectedHostName string, opts WriteOptions) (out WriteOutcome[struct{}], resultErr error) {
 	if g == nil || g.client == nil {
 		return out, configError("group operations require a configured client", nil)
 	}
@@ -152,7 +170,13 @@ func (g *Groups) RemoveHost(ctx context.Context, ref DeviceRef, expectedHostName
 	if ref.IsZero() || strings.TrimSpace(expectedHostName) == "" {
 		return out, apiError(ErrInvalidRequest, "device ref and host_name are required", nil)
 	}
+	if opts.IfMatch.IsZero() {
+		return out, apiError(ErrPreconditionRequired, "a current device If-Match ETag is required", nil)
+	}
 	if err := c.authorize(ctx, Intent{Operation: OpHostGroupRemoveHost, Impact: ImpactDestructive, TargetGeneration: c.generation, RequestedDevice: new(ref)}); err != nil {
+		return out, err
+	}
+	if err := c.requireWriteETag(OpHostGroupRemoveHost, opts.IfMatch); err != nil {
 		return out, err
 	}
 	opCtx, finish, err := c.begin(ctx)
@@ -161,14 +185,29 @@ func (g *Groups) RemoveHost(ctx context.Context, ref DeviceRef, expectedHostName
 	}
 	defer finish()
 
-	row, err := c.resolveDevice(opCtx, c.budget(), trace.ID, ref, OpHostGroupRemoveHost, ImpactDestructive)
+	budget := c.budget()
+	row, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpHostGroupRemoveHost, ImpactDestructive)
 	if err != nil {
 		return out, err
+	}
+	if row.GroupID == nil {
+		return out, apiError(ErrNotFound, "requested resource is unavailable", nil)
+	}
+	displayName := ""
+	if row.DisplayName != nil {
+		displayName = *row.DisplayName
+	}
+	currentETag, err := DeviceFingerprintETag(*row.GroupID, displayName)
+	if err != nil {
+		return out, apiError(ErrInternalError, "could not compute device ETag", err)
+	}
+	if !opts.IfMatch.IsZero() && !opts.IfMatch.Equal(currentETag) {
+		return out, apiError(ErrPreconditionFailed, "device state changed since last read", nil)
 	}
 	if expectedHostName != row.HostName {
 		return out, apiError(ErrConflict, "host_name does not match the referenced device", nil)
 	}
-	if err := c.native.RemoveHost(opCtx, c.budget(), row.HostName); err != nil {
+	if err := c.native.RemoveHost(opCtx, budget, row.HostName); err != nil {
 		if coreWriteUncertain(err) {
 			return uncertainCoreWrite[struct{}](OpHostGroupRemoveHost, "/v1/devices/"+ref.String()+"/host", err)
 		}

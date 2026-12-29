@@ -185,7 +185,11 @@ func (h *Handler) serveRemoveHost(w *responseWriter, r *http.Request, requestID 
 			if !ok {
 				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound}
 			}
-			out, err := h.client.Groups().RemoveHost(ctx, ref, body.HostName)
+			ifMatch, err := adapter.ParseStrongETag(strings.TrimSpace(r.Header.Get("If-Match")))
+			if err != nil {
+				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrInvalidHeader, Message: "If-Match must contain one strong quoted ETag"}
+			}
+			out, err := h.client.Groups().RemoveDeviceHost(ctx, ref, body.HostName, adapter.WriteOptions{IfMatch: ifMatch})
 			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
 		},
 	})
