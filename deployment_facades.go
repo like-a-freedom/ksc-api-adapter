@@ -357,7 +357,7 @@ func manualInstallationMatchesSavedData(groupID int64, summary kscapi.TaskSummar
 	assignmentGroup, groupOK := deploymentInt(info["PRTS_TASK_GROUPID"])
 	targetType, targetTypeOK := deploymentInt(info["PRTS_TASK_TARGET_COMPUTERS_TYPE"])
 	subtype, subtypeOK := deploymentInt(info["klprts-TaskScheduleSubtype"])
-	savedPackageID, packageIDOK := deploymentInt(additional["KLTSKDPL_PACKAGE_PRODUCT"])
+	savedPackageID, packageIssue := deploymentSingleInstallPackage(additional)
 	checkOS, checkOSOK := deploymentBool(additional["KLTSK_RI_CHECK_OS"])
 	viaAgent, viaAgentOK := deploymentBool(additional["KLTSK_RI_USE_NAGENT"])
 	viaShare, viaShareOK := deploymentBool(additional["KLTSK_RI_USE_SHARE"])
@@ -369,7 +369,7 @@ func manualInstallationMatchesSavedData(groupID int64, summary kscapi.TaskSummar
 	askPeriod, askPeriodOK := deploymentInt(additional["KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD"])
 	forcePeriod, forcePeriodOK := deploymentInt(additional["KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD"])
 	if !scheduleOK || scheduleType != 0 || !nameOK || name != input.Name || !groupOK || assignmentGroup != -1 ||
-		!targetTypeOK || targetType != 1 || !subtypeOK || subtype != 256 || !packageIDOK || int64(savedPackageID) != packageID ||
+		!targetTypeOK || targetType != 1 || !subtypeOK || subtype != 256 || packageIssue != "" || int64(savedPackageID) != packageID ||
 		!checkOSOK || checkOS == nil || !*checkOS || !viaAgentOK || viaAgent == nil || !*viaAgent ||
 		!viaShareOK || viaShare == nil || *viaShare || !viaShareServerOK || viaShareServer == nil || *viaShareServer ||
 		!viaShareUserOK || viaShareUser == nil || *viaShareUser || !immediateOK || immediate == nil || *immediate ||
@@ -519,9 +519,8 @@ func (d *Deployments) readTask(ctx context.Context, b *kscapi.Budget, tr *teleme
 		} else {
 			install.DeliveryMode = "share"
 		}
-		packageID, hasPackage := deploymentInt(additional["KLTSKDPL_PACKAGE_PRODUCT"])
-		extraPackage, hasExtraPackage := deploymentInt(additional["KLTSKDPL_PACKAGE_NAGENT"])
-		if hasPackage && packageID > 0 && (!hasExtraPackage || extraPackage == 0) {
+		packageID, packageIssue := deploymentSingleInstallPackage(additional)
+		if packageIssue == "" {
 			packageRef, refErr := c.EncodeIntResourceRef(RefKindPackage, packageID)
 			if refErr != nil {
 				return TaskDeployment{}, refErr
@@ -535,10 +534,8 @@ func (d *Deployments) readTask(ctx context.Context, b *kscapi.Budget, tr *teleme
 			}
 			view.Package = deploymentPointer(parseDeploymentPackage(packageRef, packageRaw))
 			view.Effect = "installation"
-		} else if hasExtraPackage && extraPackage > 0 {
-			view.BlockingIssue = "multiple_install_packages_unsupported"
 		} else {
-			view.BlockingIssue = "installation_package_unavailable"
+			view.BlockingIssue = packageIssue
 		}
 	case "Remote Deinstallation", "KLNAG_TASK_REMOTE_UNINSTALL":
 		product, _ := deploymentString(additional["ProductName"])
@@ -573,6 +570,33 @@ func (d *Deployments) readTask(ctx context.Context, b *kscapi.Budget, tr *teleme
 		return TaskDeployment{}, apiError(ErrInternalError, "could not fingerprint task deployment", nil)
 	}
 	return view, nil
+}
+
+func deploymentSingleInstallPackage(additional map[string]any) (int, string) {
+	if rawExtra, present := additional["KLTSKDPL_PACKAGE_NAGENT"]; present {
+		extra := deploymentUnwrap(rawExtra)
+		if !deploymentIsNil(extra) {
+			extraPackage, ok := deploymentInt(extra)
+			if !ok || extraPackage != 0 {
+				return 0, "multiple_install_packages_unsupported"
+			}
+		}
+	}
+	packageID, hasPackage := deploymentInt(additional["KLTSKDPL_PACKAGE_PRODUCT"])
+	if !hasPackage || packageID <= 0 {
+		return 0, "installation_package_unavailable"
+	}
+	return packageID, ""
+}
+
+func deploymentIsNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	if raw, ok := value.(jsontext.Value); ok {
+		return strings.TrimSpace(string(raw)) == "null"
+	}
+	return false
 }
 
 func deploymentReboot(additional map[string]any) DeploymentReboot {

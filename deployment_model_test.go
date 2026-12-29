@@ -245,6 +245,180 @@ func TestManualInstallationVerificationChecksSavedConfiguration(t *testing.T) {
 	}
 }
 
+func TestManualInstallationRejectsSecondOrMalformedPackage(t *testing.T) {
+	key, err := NewReferenceKey([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &Client{key: key, generation: "test-generation"}
+	target, err := encodeDeviceRef(key, client.generation, "host-1", "agent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageRef, err := client.EncodeIntResourceRef(RefKindPackage, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageInfo := DeploymentPackage{Ref: packageRef, Product: "Product", ProductVersion: "1.0", Platform: "linux", PlatformCode: intPointer(6), ETag: "package-etag"}
+	preview := ManualInstallationPreview{Package: packageInfo, Name: "Manual"}
+	input := ManualInstallationInput{PackageRef: packageRef, Name: "Manual", TargetRefs: []DeviceRef{target}}
+	summary := kscapi.TaskSummary{Name: "Remote Installation", DisplayName: "Manual", ProductName: "Product", Version: "1.0"}
+	event := kscapi.TaskStartEvent{EventType: "PRTS_EVENT_NONE"}
+	stats := kscapi.TaskStatistics{AvailableCounters: []string{"Running", "Scheduled", "Paused"}}
+
+	cases := []struct {
+		name             string
+		additionalParams string
+		wantMatch        bool
+	}{
+		{
+			name:             "absent nagent package",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        true,
+		},
+		{
+			name:             "nil nagent package",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSKDPL_PACKAGE_NAGENT":null,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        true,
+		},
+		{
+			name:             "zero nagent package",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSKDPL_PACKAGE_NAGENT":0,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        true,
+		},
+		{
+			name:             "positive nagent package conflicts",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSKDPL_PACKAGE_NAGENT":20,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        false,
+		},
+		{
+			name:             "negative nagent package conflicts",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSKDPL_PACKAGE_NAGENT":-1,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        false,
+		},
+		{
+			name:             "string malformed nagent package conflicts",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":7,"KLTSKDPL_PACKAGE_NAGENT":"20","KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        false,
+		},
+		{
+			name:             "missing product package",
+			additionalParams: `{"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        false,
+		},
+		{
+			name:             "zero product package",
+			additionalParams: `{"KLTSKDPL_PACKAGE_PRODUCT":0,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}`,
+			wantMatch:        false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := map[string]jsontext.Value{
+				"TASKSCH_TYPE":           jsontext.Value(`0`),
+				"TASK_INFO_PARAMS":       jsontext.Value(`{"DisplayName":"Manual","PRTS_TASK_GROUPID":-1,"PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"host-1","Preliminary":false}}]}`),
+				"TASK_ADDITIONAL_PARAMS": jsontext.Value(tc.additionalParams),
+			}
+			got := manualInstallationMatchesSavedData(-1, summary, data, event, stats, packageInfo, 7, input, preview, []string{"host-1"})
+			if got != tc.wantMatch {
+				t.Fatalf("manualInstallationMatchesSavedData() = %v, want %v", got, tc.wantMatch)
+			}
+		})
+	}
+}
+
+func TestDeploymentSingleInstallPackage(t *testing.T) {
+	cases := []struct {
+		name       string
+		additional map[string]any
+		wantID     int
+		wantIssue  string
+	}{
+		{
+			name:       "absent nagent package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19},
+			wantID:     19,
+			wantIssue:  "",
+		},
+		{
+			name:       "nil nagent package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": nil},
+			wantID:     19,
+			wantIssue:  "",
+		},
+		{
+			name:       "wrapped json null nagent package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": map[string]any{"type": "params", "value": jsontext.Value(`null`)}},
+			wantID:     19,
+			wantIssue:  "",
+		},
+		{
+			name:       "zero nagent package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": 0},
+			wantID:     19,
+			wantIssue:  "",
+		},
+		{
+			name:       "positive nagent package conflicts",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": 20},
+			wantID:     0,
+			wantIssue:  "multiple_install_packages_unsupported",
+		},
+		{
+			name:       "negative nagent package conflicts",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": -1},
+			wantID:     0,
+			wantIssue:  "multiple_install_packages_unsupported",
+		},
+		{
+			name:       "string malformed nagent package conflicts",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": "20"},
+			wantID:     0,
+			wantIssue:  "multiple_install_packages_unsupported",
+		},
+		{
+			name:       "float malformed nagent package conflicts",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 19, "KLTSKDPL_PACKAGE_NAGENT": 1.5},
+			wantID:     0,
+			wantIssue:  "multiple_install_packages_unsupported",
+		},
+		{
+			name:       "extra conflict takes precedence over missing product",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_NAGENT": 20},
+			wantID:     0,
+			wantIssue:  "multiple_install_packages_unsupported",
+		},
+		{
+			name:       "missing product package",
+			additional: map[string]any{},
+			wantID:     0,
+			wantIssue:  "installation_package_unavailable",
+		},
+		{
+			name:       "zero product package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": 0},
+			wantID:     0,
+			wantIssue:  "installation_package_unavailable",
+		},
+		{
+			name:       "negative product package",
+			additional: map[string]any{"KLTSKDPL_PACKAGE_PRODUCT": -7},
+			wantID:     0,
+			wantIssue:  "installation_package_unavailable",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotID, gotIssue := deploymentSingleInstallPackage(tc.additional)
+			if gotID != tc.wantID || gotIssue != tc.wantIssue {
+				t.Fatalf("deploymentSingleInstallPackage() = (%d, %q), want (%d, %q)", gotID, gotIssue, tc.wantID, tc.wantIssue)
+			}
+		})
+	}
+}
+
 func intPointer(value int) *int { return &value }
 
 func stringPointer(value string) *string { return &value }

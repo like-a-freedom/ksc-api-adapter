@@ -26,15 +26,16 @@ const (
 )
 
 type deploymentRoundTripHTTP struct {
-	h               *Handler
-	client          *adapter.Client
-	peer            *kscapitest.Peer
-	packageRef      adapter.ResourceRef
-	deviceRef       adapter.DeviceRef
-	packageDrift    atomic.Bool
-	taskGroupSet    atomic.Bool
-	taskGroupID     atomic.Int64
-	omitTaskGroupID atomic.Bool
+	h                  *Handler
+	client             *adapter.Client
+	peer               *kscapitest.Peer
+	packageRef         adapter.ResourceRef
+	deviceRef          adapter.DeviceRef
+	packageDrift       atomic.Bool
+	taskGroupSet       atomic.Bool
+	taskGroupID        atomic.Int64
+	omitTaskGroupID    atomic.Bool
+	secondSavedPackage atomic.Bool
 }
 
 func newDeploymentRoundTripHTTP(t *testing.T, ops ...string) *deploymentRoundTripHTTP {
@@ -85,9 +86,12 @@ func newDeploymentRoundTripHTTPWithAuthorize(t *testing.T, authorize func(contex
 		case "/api/v1.0/Tasks.GetTask":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
 		case "/api/v1.0/Tasks.GetTaskData":
-			if lab.omitTaskGroupID.Load() {
+			switch {
+			case lab.omitTaskGroupID.Load():
 				writeHTTPResponse(t, w, deploymentFixedTaskDataWithoutGroupID)
-			} else {
+			case lab.secondSavedPackage.Load():
+				writeHTTPResponse(t, w, deploymentManualTaskDataWithSecondPackage)
+			default:
 				writeHTTPResponse(t, w, deploymentManualTaskData)
 			}
 		case "/api/v1.0/Tasks.GetTaskStartEvent":
@@ -182,6 +186,8 @@ func newDeploymentRoundTripHTTPWithAuthorize(t *testing.T, authorize func(contex
 }
 
 const deploymentManualTaskData = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_GROUPID":-1,"PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
+
+const deploymentManualTaskDataWithSecondPackage = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_GROUPID":-1,"PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSKDPL_PACKAGE_NAGENT":20,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
 
 const deploymentFixedTaskDataWithoutGroupID = `{"PxgRetVal":{"TASKSCH_TYPE":0,"TASK_INFO_PARAMS":{"DisplayName":"Install Linux endpoint","PRTS_TASK_TARGET_COMPUTERS_TYPE":1,"klprts-TaskScheduleSubtype":256,"HostList":[{"type":"params","value":{"HostName":"confirmed-linux-01","Preliminary":false}}]},"TASK_ADDITIONAL_PARAMS":{"KLTSKDPL_PACKAGE_PRODUCT":19,"KLTSK_RI_CHECK_OS":true,"KLTSK_RI_USE_NAGENT":true,"KLTSK_RI_USE_SHARE":false,"KLTSK_RI_USE_SHARE_SRV":false,"KLTSK_RI_USE_SHARE_UA":false,"KLTSK_RU_REBOOT_IMMEDIATELY":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":false,"KLTSK_RU_FORCE_APPS_CLOSED":false,"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD":0,"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":0}}}`
 
@@ -303,6 +309,62 @@ func TestDeploymentManualInstallationHTTPRoundTripCreatesOnceAndStaysManual(t *t
 	}
 	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
 		t.Fatalf("manual task reread called Tasks.RunTask %d times", got)
+	}
+}
+
+func TestDeploymentManualInstallationReturnsOutcomeUnknownOnSecondSavedPackage(t *testing.T) {
+	lab := newDeploymentRoundTripHTTP(t,
+		"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get",
+	)
+	lab.secondSavedPackage.Store(true)
+	body := jsonBody(t, lab.input())
+
+	preview := workflowRequest(lab.h, http.MethodPost, "/v1/deployments/install/preview", body)
+	if preview.Code != http.StatusOK {
+		t.Fatalf("manual installation preview = %d: %s", preview.Code, preview.Body.String())
+	}
+	var previewBody struct {
+		ETag      string `json:"etag"`
+		CanCreate bool   `json:"can_create"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &previewBody); err != nil {
+		t.Fatalf("decode manual installation preview: %v", err)
+	}
+	if previewBody.ETag == "" || !previewBody.CanCreate {
+		t.Fatalf("preview did not allow installation: %s", preview.Body.String())
+	}
+
+	created := deploymentRequestWithIfMatch(lab.h, http.MethodPost, "/v1/deployments/install", body, previewBody.ETag)
+	if created.Code != http.StatusBadGateway {
+		t.Fatalf("manual installation with second saved package = %d, want 502: %s", created.Code, created.Body.String())
+	}
+	var problem struct {
+		Code      string `json:"code"`
+		Outcome   string `json:"outcome"`
+		Reconcile struct {
+			Method string `json:"method"`
+			Href   string `json:"href"`
+		} `json:"reconcile"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem response: %v", err)
+	}
+	if problem.Code != "outcome_unknown" || problem.Outcome != "unknown" {
+		t.Fatalf("problem code/outcome = %q/%q, want outcome_unknown/unknown: %s", problem.Code, problem.Outcome, created.Body.String())
+	}
+	taskRef, err := lab.client.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+	if err != nil {
+		t.Fatalf("EncodeResourceRef(task): %v", err)
+	}
+	wantHref := "/v1/tasks/" + taskRef.String() + "/deployment"
+	if problem.Reconcile.Method != http.MethodGet || problem.Reconcile.Href != wantHref {
+		t.Fatalf("reconcile = %+v, want GET %s: %s", problem.Reconcile, wantHref, created.Body.String())
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.AddTask"); got != 1 {
+		t.Fatalf("Tasks.AddTask calls = %d, want exactly 1", got)
+	}
+	if got := countHTTPCalls(lab.peer.Calls(), "/api/v1.0/Tasks.RunTask"); got != 0 {
+		t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
 	}
 }
 
