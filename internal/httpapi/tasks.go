@@ -158,8 +158,6 @@ func (h *Handler) serveTaskSetStartEvent(w *responseWriter, r *http.Request, req
 
 func (h *Handler) serveTaskResolve(w *responseWriter, r *http.Request, requestID string) {
 	var body taskResolveBody
-	desc, _ := adapter.LookupDescriptorByOpenAPIID("resolveTaskId")
-	_ = desc
 	if !h.decodeStrictBody(w, r, requestID, &body) {
 		return
 	}
@@ -168,7 +166,12 @@ func (h *Handler) serveTaskResolve(w *responseWriter, r *http.Request, requestID
 		h.writeOperationError(w, requestID, err)
 		return
 	}
-	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"task_id": id})
+	ref, err := h.client.EncodeResourceRef(adapter.RefKindTask, id)
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"task_id": id, "ref": ref})
 }
 
 func (h *Handler) serveTaskStatisticsRequest(w *responseWriter, r *http.Request, requestID string) {
@@ -423,8 +426,19 @@ func (h *Handler) serveDeviceTasksList(w *responseWriter, r *http.Request, reque
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Tasks().ListForDevice(ctx, ref)
+	h.serveSingleRead(w, r, requestID, func(ctx context.Context) (any, error) {
+		ids, err := h.client.Tasks().ListForDevice(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		refs := make([]adapter.ResourceRef, len(ids))
+		for i, id := range ids {
+			refs[i], err = h.client.EncodeResourceRef(adapter.RefKindTask, id)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"items": ids, "refs": refs}, nil
 	})
 }
 

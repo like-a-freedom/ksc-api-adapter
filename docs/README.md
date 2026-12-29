@@ -9,6 +9,8 @@ The [integration concept](integration-concept.md) and [REST priorities](http-api
 - The [architecture review](validation-strategy.md#architecture-review) records the consistency checks and limits of this design. All findings from both the [first independent review](independent-review.md#decision) and the [second-round critical review](independent-review-round-2.md#decision) are resolved at design level.
 - For future MCP work, start with [progressive disclosure](integration-concept.md#required-progressive-disclosure) and [adapter acceptance](validation-strategy.md#future-mcp-acceptance). MCP tools and an end-user query CLI remain open. The existing binary manages the service.
 
+See [administration workflows](administration.md) to open objects returned by lists.
+
 ## Operations
 
 The [operator guide](operations.md) covers local setup, secrets, TLS, [Docker](operations.md#run-a-local-linux-image) and shutdown. See [local Linux candidates](quality-and-release.md#local-linux-candidates) for the unsigned builds and their verification steps. The [observability contract](observability.md) defines structured logs, local tracing and redaction. [Platform telemetry](observability.md#optional-telemetry) is deferred.

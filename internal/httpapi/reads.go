@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -373,4 +374,28 @@ func (h *Handler) serveVersionedRead(w *responseWriter, r *http.Request, request
 		return
 	}
 	h.writeJSONWithETag(w, 200, tag.HeaderValue(), map[string]any{"items": current, "etag": tag.HeaderValue()})
+}
+
+// addItemRef preserves both native params containers and unwrapped list rows.
+// Only IDs supplied by KSC can become references. Never forward a native ref.
+func (h *Handler) addItemRef(item map[string]any, field string, kind adapter.RefKind) error {
+	delete(item, "ref")
+	attrs := item
+	if t, ok := item["type"].(string); ok && t == "params" {
+		data, ok := item["value"].(map[string]any)
+		if !ok {
+			return nil
+		}
+		attrs = data
+	}
+	id, ok := attrs[field].(float64)
+	if !ok || id <= 0 || id > math.MaxInt32 || math.Trunc(id) != id {
+		return nil
+	}
+	ref, err := h.client.EncodeIntResourceRef(kind, int(id))
+	if err != nil {
+		return err
+	}
+	item["ref"] = ref
+	return nil
 }

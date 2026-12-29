@@ -125,6 +125,8 @@ const (
 type (
 	EventOrderField = kscapi.EventOrderField
 	QueryType       = kscapi.QueryType
+	QueryRecord     = kscapi.QueryRecord
+	PolicyData      = kscapi.PolicyData
 	ReportXMLTarget = kscapi.ReportXMLTarget
 )
 

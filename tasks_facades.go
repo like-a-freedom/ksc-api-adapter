@@ -291,15 +291,14 @@ func (t *Tasks) ListForDevice(ctx context.Context, ref DeviceRef) ([]string, err
 	if t == nil || t.client == nil {
 		return nil, configError("task operations require a configured client", nil)
 	}
-	hostName, _, err := decodeDeviceRef(t.client.key, t.client.generation, ref)
-	if err != nil {
-		return nil, err
-	}
 	var out []string
-	err = t.client.runExtOp(ctx, OpListDeviceTasks, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
-		var rerr error
-		out, rerr = t.client.native.GetAllTasksOfHost(ctx, b, "", hostName)
-		return rerr
+	err := t.client.runExtOp(ctx, OpListDeviceTasks, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
+		row, err := t.client.resolveDevice(ctx, b, trace.ID, ref, OpListDeviceTasks, ImpactRead)
+		if err != nil {
+			return err
+		}
+		out, err = t.client.native.GetAllTasksOfHost(ctx, b, "", row.HostName)
+		return err
 	})
 	if err != nil {
 		return nil, upstreamError("could not list device tasks", err)

@@ -75,6 +75,10 @@ for key in operations:
         check(set(params) == {"name", "use", "include"} and len(op["parameters"]) == 3, "discovery parameters")
         check(params["name"] == {"type": "string", "minLength": 1, "maxLength": 64}, "name bounds")
         check(set(params["use"]["enum"]) == {"select", "filter", "sort"}, "field uses")
+    elif path in ("/v1/queries/ids", "/v1/queries/by-type"):
+        param, = op["parameters"]
+        check(param["in"] == "query" and param["name"] == "type" and param["required"]
+              and param["schema"] == {"type": "integer", "enum": [0, 1, 2]}, "stored query type")
     elif path == "/v1/devices/{ref}":
         check([p for p in op["parameters"] if "in" in p] == [{"name": "ref", "in": "path", "required": True,
                                     "schema": {"$ref": "#/components/schemas/DeviceRef"}}], "detail path")

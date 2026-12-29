@@ -9,16 +9,27 @@ import (
 )
 
 func (h *Handler) servePackagesList(w *responseWriter, r *http.Request, requestID string) {
-	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		items, err := h.client.Delivery().ListPackages(ctx)
-		return items, err
-	})
+	h.servePackageItems(w, r, requestID, h.client.Delivery().ListPackages)
 }
 
 func (h *Handler) servePackages2List(w *responseWriter, r *http.Request, requestID string) {
+	h.servePackageItems(w, r, requestID, h.client.Delivery().ListPackages2)
+}
+
+func (h *Handler) servePackageItems(
+	w *responseWriter, r *http.Request, requestID string, list func(context.Context) ([]map[string]any, error),
+) {
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		items, err := h.client.Delivery().ListPackages2(ctx)
-		return items, err
+		items, err := list(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if err := h.addItemRef(item, "KLPKG_NPI_PKGID", adapter.RefKindPackage); err != nil {
+				return nil, err
+			}
+		}
+		return items, nil
 	})
 }
 

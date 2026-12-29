@@ -67,12 +67,12 @@ func extAudFromQuery(r *http.Request) (int64, adapter.ExtAudObjectType, int64, b
 }
 
 func parseQueryTypeParam(r *http.Request) (adapter.QueryType, bool) {
-	v := r.URL.Query().Get("type")
-	if v == "" {
+	q := r.URL.Query()
+	if len(q) != 1 || len(q["type"]) != 1 {
 		return 0, false
 	}
-	n, err := strconv.Atoi(v)
-	if err != nil {
+	n, err := strconv.Atoi(q.Get("type"))
+	if err != nil || n < 0 || n > 2 {
 		return 0, false
 	}
 	return adapter.QueryType(n), true
@@ -98,7 +98,27 @@ func (h *Handler) serveQueriesByTypeList(w *responseWriter, r *http.Request, req
 		return
 	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Reports().ListQueriesByType(ctx, qType)
+		records, err := h.client.Reports().ListQueriesByType(ctx, qType)
+		if err != nil {
+			return nil, err
+		}
+		type queryItem struct {
+			adapter.QueryRecord
+			Ref string `json:"ref,omitempty"`
+		}
+		items := make([]queryItem, len(records))
+		for i, record := range records {
+			items[i].QueryRecord = record
+			if record.ID == nil {
+				continue
+			}
+			ref, err := h.client.EncodeIntResourceRef(adapter.RefKindQuery, int(*record.ID))
+			if err != nil {
+				return nil, err
+			}
+			items[i].Ref = ref.String()
+		}
+		return items, nil
 	})
 }
 

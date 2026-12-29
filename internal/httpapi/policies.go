@@ -713,39 +713,40 @@ type extAudDeleteBody struct {
 }
 
 func (h *Handler) serveGroupPoliciesList(w *responseWriter, r *http.Request, requestID string) {
-	raw, ok := pathRef("/v1/groups/{ref}/policies", r.URL.Path)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
-		return
-	}
-	gref, ok := h.client.VerifyGroupRef(raw)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
-		return
-	}
-	items, err := h.client.Policies().ListForGroup(r.Context(), gref)
-	if err != nil {
-		h.writeOperationError(w, requestID, err)
-		return
-	}
-	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"items": items})
+	h.servePoliciesForGroup(w, r, requestID, "/v1/groups/{ref}/policies", h.client.Policies().ListForGroup)
 }
 
 func (h *Handler) serveGroupEffectivePoliciesList(w *responseWriter, r *http.Request, requestID string) {
-	raw, ok := pathRef("/v1/groups/{ref}/policies/effective", r.URL.Path)
-	if !ok {
+	h.servePoliciesForGroup(w, r, requestID, "/v1/groups/{ref}/policies/effective", h.client.Policies().ListEffectiveForGroup)
+}
+
+func (h *Handler) servePoliciesForGroup(
+	w *responseWriter, r *http.Request, requestID, pattern string,
+	list func(context.Context, adapter.GroupRef) ([]adapter.PolicyData, error),
+) {
+	raw, ok := pathRef(pattern, r.URL.Path)
+	group, valid := h.client.VerifyGroupRef(raw)
+	if !ok || !valid {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
 		return
 	}
-	gref, ok := h.client.VerifyGroupRef(raw)
-	if !ok {
-		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
-		return
-	}
-	items, err := h.client.Policies().ListEffectiveForGroup(r.Context(), gref)
-	if err != nil {
-		h.writeOperationError(w, requestID, err)
-		return
-	}
-	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"items": items})
+	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+		records, err := list(ctx, group)
+		if err != nil {
+			return nil, err
+		}
+		type policyItem struct {
+			adapter.PolicyData
+			Ref adapter.ResourceRef `json:"ref"`
+		}
+		items := make([]policyItem, len(records))
+		for i, record := range records {
+			ref, err := h.client.EncodeIntResourceRef(adapter.RefKindPolicy, int(record.ID))
+			if err != nil {
+				return nil, err
+			}
+			items[i] = policyItem{PolicyData: record, Ref: ref}
+		}
+		return items, nil
+	})
 }

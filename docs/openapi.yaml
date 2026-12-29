@@ -2631,7 +2631,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -2660,7 +2660,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PolicyList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -3847,6 +3847,7 @@ paths:
     get:
       operationId: listPackages
       summary: List installation packages
+      description: Use the item ref for detail reads when KSC returned a positive resource ID.
       responses:
         '200':
           description: Packages
@@ -3855,7 +3856,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {type: object, required: [items], properties: {items: {type: [array, 'null'], items: {type: object, properties: {ref: {type: string, pattern: '^pkg_1_[A-Za-z0-9_-]+$'}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -3871,6 +3872,7 @@ paths:
     get:
       operationId: listPackages2
       summary: List installation packages (v2)
+      description: Use the item ref for detail reads when KSC returned a positive resource ID.
       responses:
         '200':
           description: Packages
@@ -3879,7 +3881,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {type: object, required: [items], properties: {items: {type: [array, 'null'], items: {type: object, properties: {ref: {type: string, pattern: '^pkg_1_[A-Za-z0-9_-]+$'}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -5389,6 +5391,7 @@ paths:
     get:
       operationId: listChildServers
       summary: List child Administration Servers
+      description: Use the item ref for detail reads when KSC returned a positive resource ID.
       responses:
         '200':
           description: Servers
@@ -5397,7 +5400,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {type: object, required: [items], properties: {items: {type: [array, 'null'], items: {type: object, properties: {ref: {type: string, pattern: '^srv_1_[A-Za-z0-9_-]+$'}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -5532,6 +5535,7 @@ paths:
     get:
       operationId: listVServers
       summary: List virtual servers
+      description: Use the item ref for detail reads when KSC returned a positive resource ID.
       responses:
         '200':
           description: Virtual servers
@@ -5540,7 +5544,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {type: object, required: [items], properties: {items: {type: [array, 'null'], items: {type: object, properties: {ref: {type: string, pattern: '^vsr_1_[A-Za-z0-9_-]+$'}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -7881,7 +7885,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: true}
+            schema: {type: object, additionalProperties: false, required: [prts_task_id], properties: {prts_task_id: {type: string, minLength: 1}}}
       responses:
         '200':
           description: Resolve a PRTS task ID
@@ -7890,7 +7894,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/ResolvedTask'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -8126,7 +8130,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/DeviceTaskList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -9401,6 +9405,12 @@ paths:
     get:
       operationId: listQueryIds
       summary: List stored query IDs
+      parameters:
+        - name: type
+          in: query
+          required: true
+          description: 0 for unspecified type, 1 for computers, 2 for events.
+          schema: {type: integer, enum: [0, 1, 2]}
       responses:
         '200':
           description: List stored query IDs
@@ -9425,6 +9435,12 @@ paths:
     get:
       operationId: listQueriesByType
       summary: List stored queries by type
+      parameters:
+        - name: type
+          in: query
+          required: true
+          description: 0 for unspecified type, 1 for computers, 2 for events.
+          schema: {type: integer, enum: [0, 1, 2]}
       responses:
         '200':
           description: List stored queries by type
@@ -9433,7 +9449,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/StoredQueryList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -22448,6 +22464,52 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    TaskRef:
+      type: string
+      pattern: '^tsk_1_[A-Za-z0-9_-]+$'
+      maxLength: 1024
+    ResolvedTask:
+      type: object
+      required: [task_id, ref]
+      properties:
+        task_id: {type: string}
+        ref: {$ref: '#/components/schemas/TaskRef'}
+    DeviceTaskList:
+      type: object
+      description: Each entry in refs identifies the task at the same position in items.
+      required: [items, refs]
+      properties:
+        items: {type: array, items: {type: string}}
+        refs: {type: array, items: {$ref: '#/components/schemas/TaskRef'}}
+    PolicyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [ID, ref]
+            properties:
+              ID: {type: integer}
+              ref: {type: string, pattern: '^pol_1_[A-Za-z0-9_-]+$'}
+              HasActive: {type: boolean}
+              Active: {type: boolean, description: Only meaningful when HasActive is true.}
+              HasInherited: {type: boolean}
+              Inherited: {type: boolean, description: Only meaningful when HasInherited is true.}
+    StoredQueryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              ID: {type: [integer, 'null']}
+              ref: {type: string, pattern: '^qry_1_[A-Za-z0-9_-]+$', description: Present when KSC supplied an ID.}
+              GUID: {type: string}
+              Data: {type: [object, 'null']}
     AccessorPage:
       type: object
       additionalProperties: false

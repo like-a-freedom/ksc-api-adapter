@@ -10,8 +10,8 @@ import (
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
 )
 
-// resolveWriteDevice verifies the identity witness before authorizing a resolved target.
-func (c *Client) resolveWriteDevice(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, ref DeviceRef, op Operation, impact Impact) (kscapi.HostRow, error) {
+// resolveDevice verifies the identity witness before authorizing a resolved target.
+func (c *Client) resolveDevice(ctx context.Context, budget *kscapi.Budget, traceID [16]byte, ref DeviceRef, op Operation, impact Impact) (kscapi.HostRow, error) {
 	if err := c.authorize(ctx, Intent{Operation: op, Impact: impact, TargetGeneration: c.generation, RequestedDevice: new(ref)}); err != nil {
 		return kscapi.HostRow{}, err
 	}
@@ -106,7 +106,7 @@ func (d *Devices) Update(ctx context.Context, ref DeviceRef, input DeviceUpdateI
 	defer finish()
 
 	budget := c.budget()
-	before, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpUpdateDevice, ImpactUpdate)
+	before, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpUpdateDevice, ImpactUpdate)
 	if err != nil {
 		return WriteOutcome[Device]{}, err
 	}
@@ -133,7 +133,7 @@ func (d *Devices) Update(ctx context.Context, ref DeviceRef, input DeviceUpdateI
 		}
 		return WriteOutcome[Device]{}, upstreamError("could not update device", err)
 	}
-	after, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpUpdateDevice, ImpactUpdate)
+	after, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpUpdateDevice, ImpactUpdate)
 	if err != nil {
 		return uncertainCoreWrite[Device](OpUpdateDevice, "/v1/devices/"+ref.String(), err)
 	}
@@ -219,7 +219,7 @@ func (d *Devices) Move(ctx context.Context, input MoveDevicesInput) (out BulkWri
 	}
 	hosts := make([]string, 0, len(input.DeviceRefs))
 	for _, ref := range input.DeviceRefs {
-		info, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
+		info, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
 		if err != nil {
 			return BulkWriteOutcome{}, err
 		}
@@ -250,7 +250,7 @@ func (d *Devices) Move(ctx context.Context, input MoveDevicesInput) (out BulkWri
 	targets := make([]TargetOutcome, 0, len(input.DeviceRefs))
 	counts := OutcomeCounts{}
 	for _, ref := range input.DeviceRefs {
-		row, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
+		row, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpMoveDevices, ImpactUpdate)
 		outcome := OutcomeUnknown
 		if err == nil && *row.GroupID == targetID {
 			outcome = OutcomeSucceeded
@@ -311,7 +311,7 @@ func (d *Devices) Delete(ctx context.Context, ref DeviceRef, opts WriteOptions) 
 	defer finish()
 
 	budget := c.budget()
-	info, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpDeleteDevice, ImpactDestructive)
+	info, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpDeleteDevice, ImpactDestructive)
 	if err != nil {
 		return WriteOutcome[Device]{}, err
 	}
@@ -387,7 +387,7 @@ func (d *Devices) SendWOL(ctx context.Context, ref DeviceRef) (out WriteOutcome[
 	defer finish()
 
 	budget := c.budget()
-	row, err := c.resolveWriteDevice(opCtx, budget, trace.ID, ref, OpSendDeviceWOL, ImpactExecute)
+	row, err := c.resolveDevice(opCtx, budget, trace.ID, ref, OpSendDeviceWOL, ImpactExecute)
 	if err != nil {
 		return WriteOutcome[WOLResult]{}, err
 	}

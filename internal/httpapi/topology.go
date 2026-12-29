@@ -14,7 +14,11 @@ func (h *Handler) serveChildServersList(w *responseWriter, r *http.Request, requ
 		return
 	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Topology().ListChildServers(ctx, groupID)
+		items, err := h.client.Topology().ListChildServers(ctx, groupID)
+		if err != nil {
+			return nil, err
+		}
+		return h.serverList(items, "KLSRVH_SRV_ID", adapter.RefKindServer)
 	})
 }
 
@@ -44,7 +48,11 @@ func (h *Handler) serveVServersList(w *responseWriter, r *http.Request, requestI
 		return
 	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Topology().ListVServers(ctx, parentGroup)
+		items, err := h.client.Topology().ListVServers(ctx, parentGroup)
+		if err != nil {
+			return nil, err
+		}
+		return h.serverList(items, "KLVSRV_ID", adapter.RefKindVServer)
 	})
 }
 
@@ -294,4 +302,21 @@ func (h *Handler) serveGetGroupSyncDeliveryTime(w *responseWriter, r *http.Reque
 	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Topology().GetGroupSyncDeliveryTime(ctx, refID, body.HostID)
 	})
+}
+
+func (h *Handler) serverList(data any, field string, kind adapter.RefKind) (any, error) {
+	items, ok := data.([]any)
+	if !ok {
+		return data, nil
+	}
+	for _, row := range items {
+		item, ok := row.(map[string]any)
+		if !ok {
+			continue
+		}
+		if err := h.addItemRef(item, field, kind); err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
 }
