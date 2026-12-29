@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -89,6 +90,23 @@ func (h *Handler) servePolicyRoaming(w *responseWriter, r *http.Request, request
 func (h *Handler) servePolicyProfilesList(w *responseWriter, r *http.Request, requestID string) {
 	h.serveReadByIntRef(w, r, requestID, "/v1/policies/{ref}/profiles", adapter.RefKindPolicy, func(ctx context.Context, id int) (any, error) {
 		return h.client.Policies().ListProfiles(ctx, int64(id), 1)
+	})
+}
+
+func (h *Handler) servePolicyProfileSummaries(w *responseWriter, r *http.Request, requestID string) {
+	raw, _ := pathRef("/v1/policies/{ref}/profile-summaries", r.URL.Path)
+	id, ok := h.client.VerifyIntResourceRef(raw, adapter.RefKindPolicy)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+		return
+	}
+	revision, err := parsePolicyRevision(r, true)
+	if err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), err.Error(), requestID, "revision", nil)
+		return
+	}
+	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+		return h.client.Policies().ProfileSummaries(ctx, int64(id), revision)
 	})
 }
 
@@ -237,17 +255,32 @@ func (h *Handler) servePolicyContentsGet(w *responseWriter, r *http.Request, req
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	rev := int64(0)
-	if v := r.URL.Query().Get("revision"); v != "" {
-		parsed, err := strconv.ParseInt(v, 10, 64)
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "network-agent-reporting-period" {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "unsupported view", requestID, "view", nil)
+		return
+	}
+	revision := int64(0)
+	if view == "network-agent-reporting-period" {
+		var err error
+		revision, err = parsePolicyRevision(r, false)
 		if err != nil {
+			WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), err.Error(), requestID, "revision", nil)
+			return
+		}
+	} else if rawRevision := r.URL.Query().Get("revision"); rawRevision != "" {
+		parsed, err := strconv.ParseInt(rawRevision, 10, 64)
+		if err != nil || parsed < 0 {
 			WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "invalid revision", requestID, "revision", nil)
 			return
 		}
-		rev = parsed
+		revision = parsed
 	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		out, err := h.client.Policies().Contents(ctx, int64(id), rev, 60000, true)
+		if view == "network-agent-reporting-period" {
+			return h.client.Policies().NetworkAgentReportingPeriod(ctx, int64(id), revision)
+		}
+		out, err := h.client.Policies().Contents(ctx, int64(id), revision, 60000, true)
 		if err != nil {
 			return nil, err
 		}
@@ -347,8 +380,21 @@ func (h *Handler) servePolicyProfileGet(w *responseWriter, r *http.Request, requ
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "summary" {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "unsupported view", requestID, "view", nil)
+		return
+	}
+	revision, err := parsePolicyRevision(r, true)
+	if err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), err.Error(), requestID, "revision", nil)
+		return
+	}
 	h.serveVersionedRead(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Policies().GetProfile(ctx, int64(id), 0, name)
+		if view == "summary" {
+			return h.client.Policies().GetProfileSummary(ctx, int64(id), revision, name)
+		}
+		return h.client.Policies().GetProfile(ctx, int64(id), revision, name)
 	})
 }
 
@@ -434,8 +480,21 @@ func (h *Handler) servePolicyProfileSettingsGet(w *responseWriter, r *http.Reque
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "network-agent-reporting-period" {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "unsupported view", requestID, "view", nil)
+		return
+	}
+	revision, err := parsePolicyRevision(r, true)
+	if err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), err.Error(), requestID, "revision", nil)
+		return
+	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		out, err := h.client.Policies().ProfileSettings(ctx, int64(id), 0, name, 60000, true)
+		if view == "network-agent-reporting-period" {
+			return h.client.Policies().ProfileNetworkAgentReportingPeriod(ctx, int64(id), revision, name)
+		}
+		out, err := h.client.Policies().ProfileSettings(ctx, int64(id), revision, name, 60000, true)
 		if err != nil {
 			return nil, err
 		}
@@ -471,10 +530,74 @@ func (h *Handler) servePolicyEffectiveContentsGet(w *responseWriter, r *http.Req
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	hostID := r.URL.Query().Get("host_id")
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "network-agent-reporting-period" {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "unsupported view", requestID, "view", nil)
+		return
+	}
+	if view == "" {
+		hostID := r.URL.Query().Get("host_id")
+		h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+			return h.client.Policies().EffectiveContents(ctx, int64(id), hostID, 60000)
+		})
+		return
+	}
+	deviceRef, valid := h.client.VerifyDeviceRef(r.URL.Query().Get("device_ref"))
+	if !valid {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "a valid device_ref is required", requestID, "device_ref", nil)
+		return
+	}
 	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Policies().EffectiveContents(ctx, int64(id), hostID, 60000)
+		device, err := h.client.Devices().Get(ctx, deviceRef, []adapter.DeviceField{adapter.DeviceGroupField})
+		if err != nil {
+			return nil, err
+		}
+		if device.Group == nil {
+			return nil, &adapter.Error{Code: adapter.ErrNotFound, Message: "device group is unavailable"}
+		}
+		policies, err := h.client.Policies().ListEffectiveForGroup(ctx, device.Group.Ref)
+		if err != nil {
+			return nil, err
+		}
+		applicable := false
+		for _, policy := range policies {
+			if policy.ID == int64(id) {
+				applicable = true
+				break
+			}
+		}
+		if !applicable {
+			return nil, &adapter.Error{Code: adapter.ErrNotFound, Message: "policy is not effective for the device group"}
+		}
+		hostID, ok := h.client.ResolveDeviceID(deviceRef.String())
+		if !ok {
+			return nil, &adapter.Error{Code: adapter.ErrNotFound, Message: "device is unavailable"}
+		}
+		calculated, err := h.client.Policies().EffectiveNetworkAgentReportingPeriod(ctx, int64(id), hostID)
+		if err != nil {
+			return nil, err
+		}
+		hostStorage, err := h.client.Policies().HostStorageNetworkAgentReportingPeriod(ctx, deviceRef)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			PolicyRef        string                               `json:"policy_ref"`
+			DeviceRef        adapter.DeviceRef                    `json:"device_ref"`
+			HostStorage      adapter.HostStoragePolicyObservation `json:"host_storage"`
+			ServerCalculated adapter.EffectivePolicySettings      `json:"server_calculated"`
+			DeviceReported   policyDeviceReportedObservation      `json:"device_reported"`
+		}{
+			PolicyRef: raw, DeviceRef: deviceRef, HostStorage: hostStorage, ServerCalculated: calculated,
+			DeviceReported: policyDeviceReportedObservation{Known: false, Reason: "not_exposed_by_public_policy_api"},
+		}, nil
 	})
+}
+
+type policyDeviceReportedObservation struct {
+	Known  bool   `json:"known"`
+	Value  *int64 `json:"value"`
+	Reason string `json:"reason"`
 }
 
 func (h *Handler) servePolicyProfileExport(w *responseWriter, r *http.Request, requestID string) {
@@ -594,17 +717,20 @@ func policyRoutes() []route {
 		{method: http.MethodPost, path: "/v1/policies/{ref}/copy-move", operationID: "copyOrMovePolicy", serve: (*Handler).servePolicyCopyOrMove},
 		{method: http.MethodPatch, path: "/v1/policies/outbreak", operationID: "setOutbreakPolicies", serve: (*Handler).servePolicySetOutbreak},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/contents", operationID: "getPolicyContents", acceptsQuery: true, serve: (*Handler).servePolicyContentsGet},
+		{method: http.MethodGet, path: "/v1/groups/{ref}/policy-assignments", operationID: "listGroupPolicyAssignments", serve: (*Handler).serveGroupPolicyAssignments},
+		{method: http.MethodGet, path: "/v1/groups/{ref}/policy-assignments/effective", operationID: "listEffectiveGroupPolicyAssignments", serve: (*Handler).serveGroupEffectivePolicyAssignments},
+		{method: http.MethodGet, path: "/v1/policies/{ref}/profile-summaries", operationID: "listPolicyProfileSummaries", acceptsQuery: true, serve: (*Handler).servePolicyProfileSummaries},
 		{method: http.MethodPost, path: "/v1/policies/{ref}/revert", operationID: "revertPolicy", serve: (*Handler).servePolicyRevert},
 		{method: http.MethodPost, path: "/v1/policies/import", operationID: "importPolicy", serve: (*Handler).servePolicyImport},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/export-uri", operationID: "exportPolicyUri", serve: (*Handler).servePolicyExportURI},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/export", operationID: "exportPolicy", serve: (*Handler).servePolicyExport},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/priorities", operationID: "getPolicyProfilePriorities", serve: (*Handler).servePolicyProfilePrioritiesGet},
 		{method: http.MethodPost, path: "/v1/policies/import-uri", operationID: "importPolicyByUri", serve: (*Handler).servePolicyImportURI},
-		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/{name}", operationID: "getPolicyProfile", serve: (*Handler).servePolicyProfileGet},
+		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/{name}", operationID: "getPolicyProfile", acceptsQuery: true, serve: (*Handler).servePolicyProfileGet},
 		{method: http.MethodPost, path: "/v1/policies/{ref}/profiles", operationID: "createPolicyProfile", serve: (*Handler).servePolicyProfileCreate},
 		{method: http.MethodPatch, path: "/v1/policies/{ref}/profiles/{name}", operationID: "updatePolicyProfile", serve: (*Handler).servePolicyProfileUpdate},
 		{method: http.MethodPost, path: "/v1/policies/{ref}/profiles/{name}/rename", operationID: "renamePolicyProfile", serve: (*Handler).servePolicyProfileRename},
-		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/{name}/settings", operationID: "getPolicyProfileSettings", serve: (*Handler).servePolicyProfileSettingsGet},
+		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/{name}/settings", operationID: "getPolicyProfileSettings", acceptsQuery: true, serve: (*Handler).servePolicyProfileSettingsGet},
 		{method: http.MethodPatch, path: "/v1/policies/{ref}/profiles/priorities", operationID: "setPolicyProfilePriorities", serve: (*Handler).servePolicyProfilePrioritiesSet},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/effective-contents", operationID: "getEffectivePolicyContents", acceptsQuery: true, serve: (*Handler).servePolicyEffectiveContentsGet},
 		{method: http.MethodGet, path: "/v1/policies/{ref}/profiles/{name}/export", operationID: "exportPolicyProfile", serve: (*Handler).servePolicyProfileExport},
@@ -613,6 +739,21 @@ func policyRoutes() []route {
 		{method: http.MethodPatch, path: "/v1/ext-aud/revisions", operationID: "updateExtAudRevisionDesc", serve: (*Handler).serveExtAudRevisionDescUpdate},
 		{method: http.MethodPost, path: "/v1/ext-aud/objects/delete", operationID: "finalDeleteExtAudObjects", serve: (*Handler).serveExtAudFinalDelete},
 	}
+}
+
+func parsePolicyRevision(r *http.Request, currentAllowed bool) (int64, error) {
+	raw := r.URL.Query().Get("revision")
+	if raw == "" {
+		if currentAllowed {
+			return 0, nil
+		}
+		return 0, errors.New("revision is required")
+	}
+	revision, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || revision < 0 || (!currentAllowed && revision == 0) {
+		return 0, errors.New("revision must be a positive integer")
+	}
+	return revision, nil
 }
 
 func parseRevisionRef(raw string) (int64, int, bool) {
@@ -718,6 +859,68 @@ func (h *Handler) serveGroupPoliciesList(w *responseWriter, r *http.Request, req
 
 func (h *Handler) serveGroupEffectivePoliciesList(w *responseWriter, r *http.Request, requestID string) {
 	h.servePoliciesForGroup(w, r, requestID, "/v1/groups/{ref}/policies/effective", h.client.Policies().ListEffectiveForGroup)
+}
+
+func (h *Handler) serveGroupPolicyAssignments(w *responseWriter, r *http.Request, requestID string) {
+	h.servePolicyAssignmentsForGroup(w, r, requestID, "/v1/groups/{ref}/policy-assignments", false)
+}
+
+func (h *Handler) serveGroupEffectivePolicyAssignments(w *responseWriter, r *http.Request, requestID string) {
+	h.servePolicyAssignmentsForGroup(w, r, requestID, "/v1/groups/{ref}/policy-assignments/effective", true)
+}
+
+func (h *Handler) servePolicyAssignmentsForGroup(w *responseWriter, r *http.Request, requestID, pattern string, effective bool) {
+	raw, ok := pathRef(pattern, r.URL.Path)
+	group, valid := h.client.VerifyGroupRef(raw)
+	if !ok || !valid {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Group not found", requestID, "", nil)
+		return
+	}
+	h.serveReadNoBody(w, r, requestID, func(ctx context.Context) (any, error) {
+		var records []adapter.PolicyData
+		var err error
+		if effective {
+			records, err = h.client.Policies().ListEffectiveForGroup(ctx, group)
+		} else {
+			records, err = h.client.Policies().ListForGroup(ctx, group)
+		}
+		if err != nil {
+			return nil, err
+		}
+		items := make([]adapter.PolicyAssignmentSummary, 0, len(records))
+		for _, record := range records {
+			ref, refErr := h.client.EncodeIntResourceRef(adapter.RefKindPolicy, int(record.ID))
+			if refErr != nil {
+				return nil, refErr
+			}
+			item := adapter.PolicyAssignmentSummary{
+				PolicyRef: ref, DisplayName: record.DisplayName, Product: record.Product,
+				Version: record.Version, SourceGroupName: record.GroupName,
+			}
+			if record.HasActive {
+				item.Active = new(record.Active)
+			}
+			if record.HasProfilesNum {
+				item.ProfileCount = new(record.ProfilesNum)
+			}
+			if effective {
+				item.Membership = "unknown"
+				if record.HasInherited {
+					item.Inherited = new(record.Inherited)
+					if record.Inherited {
+						item.Membership = "inherited"
+					} else {
+						item.Membership = "direct"
+					}
+				}
+			} else {
+				item.Membership = "direct"
+				item.Inherited = new(false)
+			}
+			items = append(items, item)
+		}
+		return items, nil
+	})
 }
 
 func (h *Handler) servePoliciesForGroup(

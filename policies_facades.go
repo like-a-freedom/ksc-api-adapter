@@ -13,7 +13,7 @@ func (p *Policies) ListForGroup(ctx context.Context, groupRef GroupRef) ([]kscap
 	}
 	var out []kscapi.PolicyData
 	err := p.client.runExtOp(ctx, OpListGroupPolicies, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
-		gid, rerr := p.client.resolveGroupID(ctx, b, trace.ID, groupRef)
+		gid, rerr := p.client.groupForRead(ctx, b, trace, OpListGroupPolicies, groupRef)
 		if rerr != nil {
 			return rerr
 		}
@@ -32,7 +32,7 @@ func (p *Policies) ListEffectiveForGroup(ctx context.Context, groupRef GroupRef)
 	}
 	var out []kscapi.PolicyData
 	err := p.client.runExtOp(ctx, OpListEffectiveGroupPolicies, 0, func(ctx context.Context, b *kscapi.Budget, trace *telemetry.Trace) error {
-		gid, rerr := p.client.resolveGroupID(ctx, b, trace.ID, groupRef)
+		gid, rerr := p.client.groupForRead(ctx, b, trace, OpListEffectiveGroupPolicies, groupRef)
 		if rerr != nil {
 			return rerr
 		}
@@ -89,6 +89,8 @@ func (p *Policies) Outbreak(ctx context.Context) ([]kscapi.OutbreakPolicy, error
 	return out, nil
 }
 
+// ListProfiles retains the legacy names-only contract. KSC EnumProfiles
+// returns a params map, so names are projected from that documented result.
 func (p *Policies) ListProfiles(ctx context.Context, policyID, revision int64) ([]string, error) {
 	var out []string
 	err := p.client.runExtOp(ctx, OpListPolicyProfiles, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
@@ -173,6 +175,8 @@ func (p *Policies) SetOutbreak(ctx context.Context, entries []kscapi.OutbreakPol
 	})
 }
 
+// Contents retains the legacy raw handle contract for existing Go callers.
+// New callers should use NetworkAgentReportingPeriod.
 func (p *Policies) Contents(ctx context.Context, policyID, revisionID, lifeTimeMs int64, useApplyAsync bool) (string, error) {
 	var out string
 	err := p.client.runExtOp(ctx, OpGetPolicyContents, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
@@ -238,19 +242,6 @@ func (p *Policies) ImportByURI(ctx context.Context, fileURL string, groupID int6
 	return out, nil
 }
 
-func (p *Policies) GetProfile(ctx context.Context, policyID, revision int64, name string) (kscapi.PolicyProfileAttrs, error) {
-	var out kscapi.PolicyProfileAttrs
-	err := p.client.runExtOp(ctx, OpGetPolicyProfile, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
-		var rerr error
-		out, rerr = p.client.native.GetPolicyProfile(ctx, b, policyID, revision, name)
-		return rerr
-	})
-	if err != nil {
-		return kscapi.PolicyProfileAttrs{}, upstreamError("could not read policy profile", err)
-	}
-	return out, nil
-}
-
 func (p *Policies) CreateProfile(ctx context.Context, policyID int64, name string, attrs map[string]any, lifeTimeMs int64, useApplyAsync bool) (string, error) {
 	var out string
 	err := p.client.runExtOp(ctx, OpCreatePolicyProfile, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
@@ -276,6 +267,21 @@ func (p *Policies) RenameProfile(ctx context.Context, policyID int64, existingNa
 	})
 }
 
+func (p *Policies) GetProfile(ctx context.Context, policyID, revision int64, name string) (kscapi.PolicyProfileAttrs, error) {
+	var out kscapi.PolicyProfileAttrs
+	err := p.client.runExtOp(ctx, OpGetPolicyProfile, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		var rerr error
+		out, rerr = p.client.native.GetPolicyProfile(ctx, b, policyID, revision, name)
+		return rerr
+	})
+	if err != nil {
+		return kscapi.PolicyProfileAttrs{}, upstreamError("could not read policy profile", err)
+	}
+	return out, nil
+}
+
+// ProfileSettings retains the legacy raw SsContents handle contract for
+// existing Go callers. New callers should use ProfileNetworkAgentReportingPeriod.
 func (p *Policies) ProfileSettings(ctx context.Context, policyID, revision int64, name string, lifeTimeMs int64, useApplyAsync bool) (string, error) {
 	var out string
 	err := p.client.runExtOp(ctx, OpGetPolicyProfileSettings, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
@@ -295,6 +301,8 @@ func (p *Policies) SetProfilePriorities(ctx context.Context, policyID int64, nam
 	})
 }
 
+// EffectiveContents retains the legacy raw section-map contract for existing
+// Go callers. New callers should use EffectiveNetworkAgentReportingPeriod.
 func (p *Policies) EffectiveContents(ctx context.Context, policyID int64, hostID string, lifeTimeMs int64) (map[string]jsontext.Value, error) {
 	var out map[string]jsontext.Value
 	err := p.client.runExtOp(ctx, OpGetEffectiveContents, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {

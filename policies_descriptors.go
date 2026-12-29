@@ -2,26 +2,31 @@ package kscapiadapter
 
 // PolicyClosureDescriptors returns descriptors for policy closure methods.
 const (
-	OpCopyOrMovePolicy           Operation = "policies.copy_move"
-	OpCreatePolicy               Operation = "policies.create"
-	OpCreatePolicyProfile        Operation = "policies.profiles.create"
-	OpExportPolicyBlob           Operation = "policies.export"
-	OpExportPolicyProfile        Operation = "policies.profiles.export"
-	OpExportPolicyURI            Operation = "policies.export_uri"
-	OpGetEffectiveContents       Operation = "policies.effective_contents.get"
-	OpGetPolicyContents          Operation = "policies.contents.get"
-	OpGetPolicyProfile           Operation = "policies.profiles.get"
-	OpGetPolicyProfilePriorities Operation = "policies.profiles.priorities.get"
-	OpGetPolicyProfileSettings   Operation = "policies.profiles.settings.get"
-	OpImportPolicy               Operation = "policies.import"
-	OpImportPolicyByURI          Operation = "policies.import_uri"
-	OpImportPolicyProfile        Operation = "policies.profiles.import"
-	OpRenamePolicyProfile        Operation = "policies.profiles.rename"
-	OpRevertPolicy               Operation = "policies.revert"
-	OpSetOutbreakPolicies        Operation = "policies.outbreak.set"
-	OpSetPolicyProfilePriority   Operation = "policies.profiles.priorities.set"
-	OpUpdatePolicy               Operation = "policies.update"
-	OpUpdatePolicyProfile        Operation = "policies.profiles.update"
+	OpCopyOrMovePolicy               Operation = "policies.copy_move"
+	OpCreatePolicy                   Operation = "policies.create"
+	OpCreatePolicyProfile            Operation = "policies.profiles.create"
+	OpExportPolicyBlob               Operation = "policies.export"
+	OpExportPolicyProfile            Operation = "policies.profiles.export"
+	OpExportPolicyURI                Operation = "policies.export_uri"
+	OpGetEffectiveContents           Operation = "policies.effective_contents.get"
+	OpGetActivePolicyProfiles        Operation = "policies.effective_profiles.get"
+	OpListGroupPolicyAssignments     Operation = "policies.group.assignments.list"
+	OpListEffectivePolicyAssignments Operation = "policies.group.assignments.effective.list"
+	OpListPolicyProfileSummaries     Operation = "policies.profiles.summaries.list"
+	OpGetPolicyContents              Operation = "policies.contents.get"
+	OpGetPolicyProfile               Operation = "policies.profiles.get"
+	OpGetPolicyProfilePriorities     Operation = "policies.profiles.priorities.get"
+	OpGetPolicyProfileSettings       Operation = "policies.profiles.settings.get"
+	OpGetHostPolicySettings          Operation = "policies.host_settings.get"
+	OpImportPolicy                   Operation = "policies.import"
+	OpImportPolicyByURI              Operation = "policies.import_uri"
+	OpImportPolicyProfile            Operation = "policies.profiles.import"
+	OpRenamePolicyProfile            Operation = "policies.profiles.rename"
+	OpRevertPolicy                   Operation = "policies.revert"
+	OpSetOutbreakPolicies            Operation = "policies.outbreak.set"
+	OpSetPolicyProfilePriority       Operation = "policies.profiles.priorities.set"
+	OpUpdatePolicy                   Operation = "policies.update"
+	OpUpdatePolicyProfile            Operation = "policies.profiles.update"
 )
 
 func PolicyClosureDescriptors() []OperationDescriptor {
@@ -43,8 +48,13 @@ func PolicyClosureDescriptors() []OperationDescriptor {
 		withPrecondition(updateDesc(OpUpdatePolicyProfile, "updatePolicyProfile", BlastRadiusGroupSubtree, "PolicyProfiles.UpdateProfile"), PreconditionFingerprint),
 		updateDesc(OpRenamePolicyProfile, "renamePolicyProfile", BlastRadiusGroupSubtree, "PolicyProfiles.RenameProfile"),
 		readDesc(OpGetPolicyProfileSettings, "getPolicyProfileSettings", "PolicyProfiles.GetProfileSettings"),
+		readDesc(OpGetHostPolicySettings, "getHostPolicySettings", "HostGroup.SS_Read"),
+		readDesc(OpListGroupPolicyAssignments, "listGroupPolicyAssignments", "Policy.GetPoliciesForGroup"),
+		readDesc(OpListEffectivePolicyAssignments, "listEffectiveGroupPolicyAssignments", "Policy.GetEffectivePoliciesForGroup"),
+		readDesc(OpListPolicyProfileSummaries, "listPolicyProfileSummaries", "PolicyProfiles.EnumProfiles"),
 		updateDesc(OpSetPolicyProfilePriority, "setPolicyProfilePriorities", BlastRadiusGroupSubtree, "PolicyProfiles.PutPriorities"),
 		readDesc(OpGetEffectiveContents, "getEffectivePolicyContents", "PolicyProfiles.GetEffectivePolicyContents"),
+		readDesc(OpGetActivePolicyProfiles, "getActivePolicyProfiles", "Srvview.KLPOL_PROFILE_HST"),
 		readDesc(OpExportPolicyProfile, "exportPolicyProfile", "PolicyProfiles.ExportProfile"),
 		updateDesc(OpImportPolicyProfile, "importPolicyProfile", BlastRadiusGroupSubtree, "PolicyProfiles.ImportProfile"),
 		readDesc(OpExportPolicyBlob, "exportPolicy", "Policy.ExportPolicy"),

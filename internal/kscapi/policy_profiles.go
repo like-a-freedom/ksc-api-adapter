@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -314,5 +315,6 @@ func DecodeProfileEnum(raw jsontext.Value) ([]PolicyProfileEntry, error) {
 		}
 		out = append(out, PolicyProfileEntry{Name: name, Attrs: attrs})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }

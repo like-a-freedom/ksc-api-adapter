@@ -6,14 +6,26 @@ import (
 )
 
 func (c *Client) ListPolicyProfiles(ctx context.Context, budget *Budget, policyID, revision int64) ([]string, error) {
+	entries, err := c.ListPolicyProfileEntries(ctx, budget, policyID, revision)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, entry.Name)
+	}
+	return out, nil
+}
+
+func (c *Client) ListPolicyProfileEntries(ctx context.Context, budget *Budget, policyID, revision int64) ([]PolicyProfileEntry, error) {
 	req, err := BuildProfileEnumRequest(policyID, revision)
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []PolicyProfileEntry
 	err = c.CallEnvelope(ctx, budget, MethodProfileEnum, req, func(env Envelope) error {
 		var derr error
-		out, derr = DecodeStringSliceRetValEnvelope(env)
+		out, derr = DecodeProfileEnum(env.PxgRetVal)
 		return derr
 	})
 	return out, err
