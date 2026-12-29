@@ -24,9 +24,9 @@ The [standalone lab](standalone-validation.md) supports a direct KSCBasic sessio
 
 ## What an HTTP consumer should see
 
-The [current OpenAPI](openapi.yaml) and [REST conventions](rest-conventions.md) cover `GET /v1/groups/roots`, `GET /v1/devices/fields`, `GET /v1/devices/{ref}` and `POST /v1/devices/search`. Use the [bounded request example](device-search-http.md). Search returns only direct root members, omits totals and continuations, and distinguishes truncation, uncertainty and partial failure. There is no generic RPC tunnel.
+The first prototype searched only the direct members of the two roots. It returned neither totals nor continuations. The [current OpenAPI](openapi.yaml) and [REST conventions](rest-conventions.md) describe the expanded contract. There is no generic RPC tunnel.
 
-The wider design adds, if its [identity checks](resource-references.md#child-group-release-gate) pass, one level of child navigation. A reference grants no access. Future filters must stay out of URLs and be verified against native semantics.
+Start with `GET /v1/groups/roots`. Use `GET /v1/groups/{ref}/children` to navigate one level at a time. A [group reference](resource-references.md) grants no access. By default, `POST /v1/devices/search` searches direct members of the selected group. See the [bounded request example](device-search-http.md) for recursive scope, paging and counts. Keep filters in the request body.
 
 ## The cost of the new boundary
 
