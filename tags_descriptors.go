@@ -7,6 +7,7 @@ const (
 	OpRenameTag             Operation = "tags.rename"
 	OpDeleteTags            Operation = "tags.delete"
 	OpGetDeviceTags         Operation = "devices.tags.get"
+	OpSetDeviceTag          Operation = "devices.tags.set"
 	OpListTagRules          Operation = "tag_rules.list"
 	OpDeleteTagRule         Operation = "tag_rules.delete"
 	OpListMoveRules         Operation = "move_rules.list"
@@ -53,6 +54,13 @@ func TagsRulesDescriptors() []OperationDescriptor {
 		},
 		deleteDesc(OpDeleteTags, "deleteTags", EvidenceObserved, "HostsTags.ListTags.DeleteTags2"),
 		readDesc(OpGetDeviceTags, "getDeviceTags", "HostGroup.GetHostInfo", "HostTagsApi.GetHostTags"),
+		{
+			ID: OpSetDeviceTag, OpenAPIOperationID: "setDeviceTag",
+			Impact: ImpactUpdate, Replay: ReplayNonIdempotent, BlastRadius: BlastRadiusTarget,
+			Precondition: PreconditionFingerprint, Guarantee: GuaranteePersisted, Duration: DurationBounded,
+			Secrets: SecretsNone, Evidence: EvidenceDocumented,
+			NativeMethods: []string{"HostsTags.ListTags.SetTags", "HostGroup.GetHostInfo", "HostTagsApi.GetHostTags", "HostsTags.ListTags.GetAllTags"},
+		},
 		readDesc(OpListTagRules, "listTagRules", "HostTagsRulesApi.GetRules"),
 		deleteDesc(OpDeleteTagRule, "deleteTagRule", EvidenceObserved, "HostTagsRulesApi.DeleteRule"),
 		readDesc(OpListMoveRules, "listMoveRules", "HostMoveRules.GetRules"),

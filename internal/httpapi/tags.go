@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -278,12 +279,129 @@ func (h *Handler) serveDeviceTagsGet(w *responseWriter, r *http.Request, request
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
 		return
 	}
-	items, err := h.client.Tags().GetDeviceTags(r.Context(), ref)
+	state, err := h.client.Tags().GetDeviceTagsState(r.Context(), ref)
 	if err != nil {
 		h.writeOperationError(w, requestID, err)
 		return
 	}
-	h.writeJSONResult(w, requestID, http.StatusOK, map[string]any{"items": items})
+	w.Header().Set("ETag", state.ETag)
+	h.writeJSONResult(w, requestID, http.StatusOK, state)
+}
+
+func (h *Handler) serveDeviceTagSet(w *responseWriter, r *http.Request, requestID string) {
+	rawRef, ok := pathRef("/v1/devices/{ref}/tags", r.URL.Path)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	var body deviceTagMutationBody
+	if !h.decodeStrictBody(w, r, requestID, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Tag) == "" || body.Present == nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "tag and present are required", requestID, "", nil)
+		return
+	}
+	desc, _ := adapter.LookupDescriptorByOpenAPIID("setDeviceTag")
+	executeWritePipeline(w, r, requestID, rawRef, WritePipelineConfig{
+		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
+		VerifyMAC: func(raw string) bool {
+			_, ok := h.client.VerifyDeviceRef(raw)
+			return ok
+		},
+		Resolve: func(ctx context.Context, raw string) (adapter.ETag, error) {
+			ref, ok := h.client.VerifyDeviceRef(raw)
+			if !ok {
+				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound}
+			}
+			state, err := h.client.Tags().GetDeviceTagsState(ctx, ref)
+			if err != nil {
+				return adapter.ETag{}, err
+			}
+			return adapter.ParseStrongETag(state.ETag)
+		},
+		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
+			ref, ok := h.client.VerifyDeviceRef(rawRef)
+			if !ok {
+				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound}
+			}
+			var ifMatch adapter.ETag
+			if raw := r.Header.Get("If-Match"); raw != "" {
+				parsed, err := adapter.ParseStrongETag(strings.TrimSpace(raw))
+				if err != nil {
+					return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrInvalidHeader, Message: "If-Match must contain one strong quoted ETag"}
+				}
+				ifMatch = parsed
+			}
+			out, err := h.client.Tags().SetDeviceTag(ctx, ref, adapter.DeviceTagMutation{Tag: body.Tag, Present: *body.Present}, adapter.WriteOptions{IfMatch: ifMatch})
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
+		},
+	})
+}
+
+func (h *Handler) serveDeviceTagSetPreview(w *responseWriter, r *http.Request, requestID string) {
+	rawRef, ok := pathRef("/v1/devices/{ref}/tags/preview", r.URL.Path)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	var body deviceTagMutationBody
+	if !h.decodeStrictBody(w, r, requestID, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Tag) == "" || body.Present == nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "tag and present are required", requestID, "", nil)
+		return
+	}
+	ref, ok := h.client.VerifyDeviceRef(rawRef)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	state, err := h.client.Tags().GetDeviceTagsState(r.Context(), ref)
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	tags, err := h.client.Tags().List(r.Context())
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	affected := 0
+	var proposed any
+	var risks []adapter.RiskItem
+	if !slices.Contains(tags, body.Tag) {
+		risks = append(risks, adapter.RiskItem{Code: "tag_not_found", Message: "The tag must already exist."})
+	} else if item, found := findHTTPDeviceTag(state.Items, body.Tag); found && !*body.Present && (item.ByProduct || item.ByRule) {
+		risks = append(risks, adapter.RiskItem{Code: "automatic_tag", Message: "The tag is assigned by an automatic source."})
+	} else {
+		_, found := findHTTPDeviceTag(state.Items, body.Tag)
+		if found != *body.Present {
+			affected = 1
+		}
+		proposed = map[string]any{"tag": body.Tag, "present": *body.Present}
+	}
+	desc, _ := adapter.LookupDescriptorByOpenAPIID("setDeviceTag")
+	h.writePreviewCtx(r.Context(), w, requestID, desc, state.ETag, state, proposed, &affected, risks, nil)
+}
+
+func findHTTPDeviceTag(items []adapter.TagItem, value string) (adapter.TagItem, bool) {
+	var match adapter.TagItem
+	found := false
+	for _, item := range items {
+		if item.Value != value {
+			continue
+		}
+		if !found {
+			match, found = item, true
+			continue
+		}
+		match.ByProduct = match.ByProduct || item.ByProduct
+		match.ByRule = match.ByRule || item.ByRule
+	}
+	return match, found
 }
 
 func (h *Handler) serveTagRulesList(w *responseWriter, r *http.Request, requestID string) {
@@ -388,6 +506,8 @@ func tagsRoutes() []route {
 		{method: http.MethodPost, path: "/v1/tags/delete", operationID: "deleteTags", serve: (*Handler).serveTagsDelete},
 		{method: http.MethodPost, path: "/v1/tags/delete/preview", operationID: "previewDeleteTags", serve: (*Handler).serveTagsDeletePreview},
 		{method: http.MethodGet, path: "/v1/devices/{ref}/tags", operationID: "getDeviceTags", serve: (*Handler).serveDeviceTagsGet},
+		{method: http.MethodPatch, path: "/v1/devices/{ref}/tags", operationID: "setDeviceTag", serve: (*Handler).serveDeviceTagSet},
+		{method: http.MethodPatch, path: "/v1/devices/{ref}/tags/preview", operationID: "previewSetDeviceTag", serve: (*Handler).serveDeviceTagSetPreview},
 		{method: http.MethodGet, path: "/v1/tag-rules", operationID: "listTagRules", serve: (*Handler).serveTagRulesList},
 		{method: http.MethodDelete, path: "/v1/tag-rules/{ref}", operationID: "deleteTagRule", serve: (*Handler).serveTagRuleDelete},
 		{method: http.MethodDelete, path: "/v1/tag-rules/{ref}/preview", operationID: "previewDeleteTagRule", serve: (*Handler).serveTagRuleDeletePreview},
@@ -491,6 +611,11 @@ type tagRuleCancelBody struct {
 
 type hostsTagsBody struct {
 	DeviceRefs []string `json:"device_refs"`
+}
+
+type deviceTagMutationBody struct {
+	Tag     string `json:"tag"`
+	Present *bool  `json:"present"`
 }
 
 type customParamsBody struct {
