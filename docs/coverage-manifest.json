@@ -1489,7 +1489,8 @@
         "devices.software.read",
         "devices.tags.get",
         "devices.task_events.list",
-        "groups.get_host_products"
+        "groups.get_host_products",
+        "update_agents.get_update_agents_display_info_for_host"
       ],
       "kscapi_present": true,
       "domain": "groups-devices"

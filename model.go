@@ -169,6 +169,7 @@ type DeviceSort struct {
 
 // DeviceQuery is a searchDevices request.
 type DeviceQuery struct {
+	RecordRef    *ResourceRef
 	SelectionRef *ResourceRef
 	SoftwareRef  *ResourceRef
 	And          []DeviceFilter
@@ -243,6 +244,7 @@ const (
 // Intent is a normalized, authorized request passing from the boundary to the
 // KSC anti-corruption layer.
 type Intent struct {
+	RecordRef        *ResourceRef
 	SelectionRef     *ResourceRef
 	SoftwareRef      *ResourceRef
 	And              []DeviceFilter

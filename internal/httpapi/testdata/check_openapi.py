@@ -148,6 +148,10 @@ for case in suite["Examples"]:
                                       "/v1/devices/{ref}/task-history", "/v1/inventory/software/search",
                                       "/v1/devices/{ref}/software"}:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
+    elif status == 200 and path.startswith("/v1/update-agents"):
+        check("items" in body, "missing point data")
+    elif status == 200 and path == "/v1/topology/servers/{ref}":
+        check(body["etag"] == headers["etag"], "secondary server etag")
     elif status < 400:
         check(body["operation"] and body["outcome"] and body["guarantee"], "incomplete write result")
     else:

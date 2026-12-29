@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
@@ -143,9 +144,20 @@ func (h *Handler) serveGetUpdateAgentInfoNative(w *responseWriter, r *http.Reque
 	if !h.decodeReadInput(w, r, requestID, &body) {
 		return
 	}
-	if body.UaHostID == "" {
-		body.UaHostID = ref
+	host := ref
+	if strings.HasPrefix(ref, string(adapter.RefKindHostRecord)) {
+		id, ok := h.client.VerifyResourceRef(ref, adapter.RefKindHostRecord)
+		if !ok {
+			WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Point not found", requestID, "", nil)
+			return
+		}
+		host = id
 	}
+	if body.UaHostID != "" && body.UaHostID != host {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "Conflicting point identifiers", requestID, "", nil)
+		return
+	}
+	body.UaHostID = host
 	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
 		return h.client.Delivery().GetUpdateAgentInfoNative(ctx, body.UaHostID)
 	})
@@ -330,14 +342,22 @@ func (h *Handler) serveGetUpdateAgentsDisplayInfoForHost(w *responseWriter, r *h
 	if !h.decodeReadInput(w, r, requestID, &body) {
 		return
 	}
-	if body.HostID == "" && ref != "" {
-		if hostID, ok := h.client.ResolveDeviceID(ref); ok {
-			body.HostID = hostID
-		} else {
-			body.HostID = ref
-		}
+	host := ref
+	device, verified := h.client.VerifyDeviceRef(ref)
+	if verified {
+		host, _ = h.client.ResolveDeviceID(ref)
+	} else if strings.HasPrefix(ref, "dev_") || strings.HasPrefix(ref, string(adapter.RefKindHostRecord)) {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Device not found", requestID, "", nil)
+		return
+	}
+	if body.HostID != "" && body.HostID != host {
+		WriteProblem(w, http.StatusUnprocessableEntity, string(adapter.ErrInvalidRequest), "Conflicting device identifiers", requestID, "", nil)
+		return
 	}
 	h.serveReadResult(w, r, requestID, func(ctx context.Context) (any, error) {
-		return h.client.Delivery().GetUpdateAgentsDisplayInfoForHost(ctx, body.HostID)
+		if verified {
+			return h.client.Delivery().PointsForDevice(ctx, device)
+		}
+		return h.client.Delivery().GetUpdateAgentsDisplayInfoForHost(ctx, host)
 	})
 }

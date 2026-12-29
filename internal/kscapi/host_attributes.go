@@ -85,6 +85,7 @@ func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 
 // HostCriteria accepts typed fields and a selection read from QueriesStorage.
 type HostCriteria struct {
+	RecordID     string
 	selection    string
 	SoftwareID   string
 	Name         string
@@ -105,6 +106,12 @@ func (q HostCriteria) constrain(scope string) (string, error) {
 	}
 	if q.selection != "" {
 		parts = append(parts, q.selection)
+	}
+	if q.RecordID != "" {
+		if strings.ContainsAny(q.RecordID, "*?[]\x00") {
+			return "", ErrInvalidTransportCfg
+		}
+		parts = append(parts, `(KLHST_WKS_HOSTNAME = "`+literal(q.RecordID)+`")`)
 	}
 	if q.SoftwareID != "" {
 		if strings.ContainsAny(q.SoftwareID, "*?[]\x00") {

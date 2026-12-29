@@ -138,7 +138,7 @@ func (d *Delivery) ListUpdateAgents(ctx context.Context) ([]map[string]any, erro
 	if err != nil {
 		return nil, upstreamError("could not list update agents", err)
 	}
-	return decodeRawSlice(out)
+	return d.pointReferences(out)
 }
 
 func (d *Delivery) UpdatesInfo(ctx context.Context) ([]kscapi.UpdateBundleInfo, error) {
@@ -1180,4 +1180,37 @@ func (d *Delivery) GetEulasIDsForVulnerabilitiesPatches2(ctx context.Context, vu
 		return nil, upstreamError("could not complete GetEulasIDsForVulnerabilitiesPatches2", err)
 	}
 	return out, nil
+}
+
+// PointsForDevice checks the current agent before asking KSC for its assigned
+// distribution points. An assignment alone cannot establish the delivery route.
+func (d *Delivery) PointsForDevice(ctx context.Context, ref DeviceRef) ([]map[string]any, error) {
+	if d == nil || d.client == nil {
+		return nil, configError("delivery operations require a configured client", nil)
+	}
+	rows, err := readDeviceData(ctx, d.client, OpUaControlGetUpdateAgentsDisplayInfoForHost, ref, d.client.native.GetUpdateAgentsDisplayInfoForHost)
+	if err != nil {
+		return nil, err
+	}
+	return d.pointReferences(rows)
+}
+
+func (d *Delivery) pointReferences(rows []map[string]jsontext.Value) ([]map[string]any, error) {
+	items, err := decodeRawSlice(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		delete(item, "record_ref")
+		id, ok := item["UaHostId"].(string)
+		if !ok || id == "" {
+			continue
+		}
+		ref, err := d.client.EncodeResourceRef(RefKindHostRecord, id)
+		if err != nil {
+			return nil, upstreamError("invalid point identifier", kscapi.ErrMalformedResponse)
+		}
+		item["record_ref"] = ref
+	}
+	return items, nil
 }

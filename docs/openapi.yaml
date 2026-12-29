@@ -4325,6 +4325,7 @@ paths:
     get:
       operationId: listUpdateAgents
       summary: List distribution points and update agents
+      description: Pass an available record_ref to getUpdateAgentInfo or searchDevices.
       responses:
         '200':
           description: Update agents
@@ -4333,7 +4334,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PointList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -5425,6 +5426,7 @@ paths:
     get:
       operationId: getServerInfo
       summary: Get Administration Server details
+      description: Includes connection observations when KSC supplies them. A last connection is independent of synchronization success.
       responses:
         '200':
           description: Server
@@ -5433,7 +5435,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/SecondaryServer'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -12354,6 +12356,7 @@ paths:
     get:
       operationId: getUpdateAgentInfo
       summary: UaControl.GetUpdateAgentInfo
+      description: Use record_ref from the list of points or device assignments.
       responses:
         '200':
           description: UaControl.GetUpdateAgentInfo
@@ -12362,7 +12365,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {type: object, required: [items], properties: {items: {$ref: '#/components/schemas/PointObservation'}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -12383,6 +12386,7 @@ paths:
     get:
       operationId: getUpdateAgentsDisplayInfoForHost
       summary: UaControl.GetUpdateAgentsDisplayInfoForHost
+      description: Use the verified device reference. Assigned points are candidates. This does not trace a transfer.
       responses:
         '200':
           description: UaControl.GetUpdateAgentsDisplayInfoForHost
@@ -12391,7 +12395,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/PointList'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -22723,6 +22727,36 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    PointObservation:
+      type: object
+      properties:
+        record_ref: {$ref: '#/components/schemas/HostRecordRef'}
+        UaIsCg: {type: boolean, description: Gateway role as reported by KSC.}
+        UaDistributePackages: {type: boolean}
+        UaDistributeUpdates: {type: boolean}
+        UaHostDisplayName: {type: string}
+    PointList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PointObservation'}}
+    SecondaryAttributes:
+      type: object
+      properties:
+        KLSRVH_SRV_ID: {type: integer}
+        KLSRVH_SRV_DN: {type: string}
+        KLSRVH_SRV_GROUPID: {type: integer}
+        KLSRVH_SRV_VERSION: {type: string}
+        KLSRVH_SRV_STATUS: {type: integer, description: 0 inactive or 1 active.}
+        KLSRVH_SRV_PASSIVE: {type: boolean}
+        KLSRVH_SRV_LAST_CONNECTED: {description: Last availability reported by KSC.}
+    SecondaryServer:
+      allOf:
+        - {$ref: '#/components/schemas/SecondaryAttributes'}
+        - type: object
+          properties:
+            etag: {type: string}
+            value: {$ref: '#/components/schemas/SecondaryAttributes'}
     SoftwareItemPage:
       type: object
       additionalProperties: false
@@ -23043,6 +23077,7 @@ components:
         group: {$ref: '#/components/schemas/GroupAnyRef'}
         recursive: {type: boolean, default: false}
         offset: {type: integer, minimum: 0, maximum: 99999, default: 0}
+        record_ref: {$ref: '#/components/schemas/HostRecordRef', description: Locate the current record in this authorized group or branch.}
         selection_ref: {type: string, minLength: 1, description: Reference from a saved computer selection. Intersected with the requested group and filters.}
         software_ref: {$ref: '#/components/schemas/SoftwareRef'}
         count_only: {type: boolean, default: false}

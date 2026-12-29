@@ -42,7 +42,10 @@ func (h *Handler) serveExecPackagesList(w *responseWriter, r *http.Request, requ
 
 var (
 	defaultRoleFields   = []string{"KLRAC_ROLE_ID", "KLRAC_ROLE_NAME", "KLRAC_ROLE_DESCRIPTION"}
-	defaultServerFields = []string{"KLSRVH_SRV_ID", "KLSRVH_SRV_DN"}
+	defaultServerFields = []string{
+		"KLSRVH_SRV_ID", "KLSRVH_SRV_DN", "KLSRVH_SRV_GROUPID", "KLSRVH_SRV_VERSION",
+		"KLSRVH_SRV_STATUS", "KLSRVH_SRV_LAST_CONNECTED", "KLSRVH_SRV_PASSIVE",
+	}
 )
 
 func (h *Handler) servePackageGet(w *responseWriter, r *http.Request, requestID string) {

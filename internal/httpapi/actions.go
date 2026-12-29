@@ -52,7 +52,7 @@ func (h *Handler) resolveRoleETag(ctx context.Context, id int) (any, adapter.ETa
 
 func (h *Handler) resolveServerETag(ctx context.Context, id int) (any, adapter.ETag, error) {
 	return resolveETagFrom(func(ctx context.Context) (any, error) {
-		return h.client.Topology().GetServerInfo(ctx, id, []string{"KLSRVH_SRV_ID", "KLSRVH_SRV_DN"})
+		return h.client.Topology().GetServerInfo(ctx, id, defaultServerFields)
 	})(ctx)
 }
 

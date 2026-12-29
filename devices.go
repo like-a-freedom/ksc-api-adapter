@@ -80,13 +80,20 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			SelectionRef: copyFilterRef(q.SelectionRef), SoftwareRef: copyFilterRef(q.SoftwareRef),
+			RecordRef: copyFilterRef(q.RecordRef), SelectionRef: copyFilterRef(q.SelectionRef), SoftwareRef: copyFilterRef(q.SoftwareRef),
 			And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
 	if err := authorize(nil); err != nil {
 		return page, err
+	}
+	if q.RecordRef != nil {
+		key, ok := c.VerifyResourceRef(q.RecordRef.String(), RefKindHostRecord)
+		if !ok {
+			return page, invalidReference()
+		}
+		criteria.RecordID = key
 	}
 	if q.SoftwareRef != nil {
 		software, ok := c.VerifyResourceRef(q.SoftwareRef.String(), RefKindSoftware)
@@ -152,7 +159,7 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 		if row.GroupID == nil || row.VServerID == nil || *row.VServerID != 0 {
 			return page, apiError(ErrNotFound, "requested group is unavailable", nil)
 		}
-		if _, visible := branch.Paths[*row.GroupID]; !visible {
+		if _, visible := branch.Paths[*row.GroupID]; !visible || (criteria.RecordID != "" && criteria.RecordID != row.HostName) {
 			return page, apiError(ErrNotFound, "requested group is unavailable", nil)
 		}
 	}

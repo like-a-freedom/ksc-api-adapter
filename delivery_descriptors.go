@@ -241,7 +241,7 @@ func DeliveryClosureDescriptors() []OperationDescriptor {
 		updateDesc(OpUaControlModifyUpdateAgent, "modifyUpdateAgent", BlastRadiusTarget, "UaControl.ModifyUpdateAgent"),
 		deleteDesc(OpUaControlUnregisterUpdateAgent, "unregisterUpdateAgent", EvidenceDocumented, "UaControl.UnregisterUpdateAgent"),
 		readDesc(OpUaControlGetUpdateAgentInfo, "getUpdateAgentInfo", "UaControl.GetUpdateAgentInfo"),
-		readDesc(OpUaControlGetUpdateAgentsDisplayInfoForHost, "getUpdateAgentsDisplayInfoForHost", "UaControl.GetUpdateAgentsDisplayInfoForHost"),
+		readDesc(OpUaControlGetUpdateAgentsDisplayInfoForHost, "getUpdateAgentsDisplayInfoForHost", "HostGroup.GetHostInfo", "UaControl.GetUpdateAgentsDisplayInfoForHost"),
 		updateDesc(OpUaControlRegisterDmzGateway, "registerDmzGateway", BlastRadiusTarget, "UaControl.RegisterDmzGateway"),
 		deleteDesc(OpUpdatesRemoveUpdates, "removeUpdates", EvidenceDocumented, "Updates.RemoveUpdates"),
 		deleteDesc(OpUpdatesRemoveUpdatesCancel, "removeUpdatesCancel", EvidenceDocumented, "Updates.RemoveUpdatesCancel"),

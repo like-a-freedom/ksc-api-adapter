@@ -64,6 +64,21 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		record(http.MethodPost, path, w, input)
 	})
+	t.Run("infrastructure", func(t *testing.T) {
+		h, c, _, dev := infraPeer(t)
+		ref, e := c.EncodeIntResourceRef(adapter.RefKindServer, 13)
+		if e != nil {
+			t.Fatal(e)
+		}
+		record(http.MethodGet, "/v1/topology/servers/{ref}", perform(h, http.MethodGet, "/v1/topology/servers/"+ref.String(), bearerCanary), "")
+		record(http.MethodGet, "/v1/update-agents", perform(h, http.MethodGet, "/v1/update-agents", bearerCanary), "")
+		record(http.MethodGet, "/v1/update-agents/host/{ref}/display-info", perform(h, http.MethodGet, "/v1/update-agents/host/"+dev[len("/v1/devices/"):]+"/display-info", bearerCanary), "")
+		point, e := c.EncodeResourceRef(adapter.RefKindHostRecord, "point-1")
+		if e != nil {
+			t.Fatal(e)
+		}
+		record(http.MethodGet, "/v1/update-agents/{ref}/info", perform(h, http.MethodGet, "/v1/update-agents/"+point.String()+"/info", bearerCanary), "")
+	})
 	t.Run("observed applications", func(t *testing.T) {
 		h, _, _, dev := operationalPeer(t, sampleInstalled, nil)
 		const input = `{"name":"Desk","version":"12.4"}`

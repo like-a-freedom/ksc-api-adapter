@@ -11,6 +11,7 @@ import (
 )
 
 type searchRequest struct {
+	RecordRef    *adapter.ResourceRef   `json:"record_ref"`
 	SelectionRef *adapter.ResourceRef   `json:"selection_ref"`
 	SoftwareRef  *adapter.ResourceRef   `json:"software_ref"`
 	And          []adapter.DeviceFilter `json:"and"`
@@ -71,7 +72,7 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 		limit = *input.Limit
 	}
 	page, searchErr := h.client.Devices().Search(r.Context(), adapter.DeviceQuery{
-		SelectionRef: input.SelectionRef, SoftwareRef: input.SoftwareRef,
+		RecordRef: input.RecordRef, SelectionRef: input.SelectionRef, SoftwareRef: input.SoftwareRef,
 		And: input.And, Offset: input.Offset, CountOnly: input.CountOnly, Recursive: input.Recursive,
 		Sort: input.Sort, Filter: input.Filter, Group: group, Fields: input.Fields, Limit: limit,
 	})

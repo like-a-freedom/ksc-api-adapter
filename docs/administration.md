@@ -69,3 +69,15 @@ Use the current device reference for inventory, patches and KSC product paramete
 Pass the `ref` from `GET queries/by-type?type=1` as `selection_ref` in `POST devices/search`. A group is required even if the [saved definition](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00282.html) already includes one. KSC applies both the current saved query and the caller's group and filters. Set `recursive` explicitly. Request `count_only` to count just that intersection.
 
 Each page rereads the selection. A selection can change between requests, particularly when its filter uses relative time. Refresh the definition and membership before acting. An event selection, blank expression or malformed outer expression fails without issuing an unrestricted search. The endpoint accepts no client-supplied native expression.
+
+## Check server and delivery observations
+
+Use `GET server/static-info` to identify the current server and `GET server/database/{size,data-size,events-count}` for individual measurements. Record the time and unit of each read. A single sample cannot establish growth or capacity.
+
+For secondary servers follow `GET topology/servers` with `GET topology/servers/{ref}`. The [connection fields](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00026.html) describe activity and last availability. The passive flag describes connection direction. Neither field proves recent synchronization. For virtual servers, `GET topology/vservers/{ref}/stats?max_agent_inactivity_days=30` uses that inactivity threshold. The device search stays on the configured server.
+
+For a delivery investigation, follow these steps.
+
+1. Read `GET update-agents/host/{device-ref}/display-info`. Its [assigned points](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00196.html) can include entries with a gateway role.
+2. Follow a returned `record_ref` at `GET update-agents/{record_ref}/info`. Inspect the [distribution settings](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00195.html) for the group or network scope and the packages and updates flags. The deployment-wide `GET update-agents` list also returns a record reference when the host ID is present.
+3. Pass the same `record_ref` to `POST devices/search` within an authorized branch to check the current device and last contact. A matching record proves neither agent continuity nor actual delivery through this point.

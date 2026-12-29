@@ -456,3 +456,7 @@ MethodVServersRecallCertAndClose:  {replayUnsafe: true, ackOnly: true},
 MethodVServers2GetStatistic:  {},
 MethodVServers2GetStatistic2: {},
 ```
+
+### Secondary server parameter follow-up
+
+A repeat read on KSC Linux 17.0.0.3992 with the same missing server ID gave KLSTD 1186 (object unavailable) for `lServer` with `pFields`. Using only `nId` with `pFields` returned KLSTD 1187 (invalid parameter). Supplying both selectors behaved like `lServer` alone. The handler retains the [documented pair](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00618_a1a5bb7928bf17c4c0db3a4d945e09523.html). This probe supersedes the earlier inference from a missing argument. The lab had no registered secondary server.
