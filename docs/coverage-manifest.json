@@ -270,6 +270,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "devices.users.search",
         "inventory.software.search",
         "tasks.search"
       ]
@@ -286,6 +287,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "devices.users.search",
         "inventory.software.search",
         "tasks.search"
       ]
@@ -302,6 +304,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "devices.users.search",
         "inventory.software.search",
         "tasks.search"
       ]
@@ -318,6 +321,7 @@
       "kscapi_present": true,
       "domain": "mechanics",
       "descriptor_ids": [
+        "devices.users.search",
         "inventory.software.search",
         "tasks.search"
       ]

@@ -158,7 +158,7 @@ for case in suite["Examples"]:
     elif status == 200 and path in {"/v1/devices/fields", "/v1/groups/roots", "/v1/devices/search", "/v1/tasks/search",
                                       "/v1/tasks/{ref}/results", "/v1/tasks/{ref}/history",
                                       "/v1/devices/{ref}/task-history", "/v1/inventory/software/search",
-                                      "/v1/devices/{ref}/software", "/v1/licenses/search"}:
+                                      "/v1/devices/{ref}/software", "/v1/licenses/search", "/v1/device-users/search"}:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
     elif status == 200 and path == "/v1/devices/{ref}/products":
         check("items" in body, "missing products")

@@ -11,18 +11,19 @@ import (
 )
 
 type searchRequest struct {
-	RecordRef    *adapter.ResourceRef   `json:"record_ref"`
-	SelectionRef *adapter.ResourceRef   `json:"selection_ref"`
-	SoftwareRef  *adapter.ResourceRef   `json:"software_ref"`
-	And          []adapter.DeviceFilter `json:"and"`
-	Recursive    bool                   `json:"recursive"`
-	CountOnly    bool                   `json:"count_only"`
-	Offset       int                    `json:"offset"`
-	Sort         []adapter.DeviceSort   `json:"sort"`
-	Filter       *adapter.DeviceFilter  `json:"filter"`
-	Group        string                 `json:"group"`
-	Fields       []adapter.DeviceField  `json:"fields"`
-	Limit        *int                   `json:"limit"`
+	User         *adapter.UserConstraint `json:"user"`
+	RecordRef    *adapter.ResourceRef    `json:"record_ref"`
+	SelectionRef *adapter.ResourceRef    `json:"selection_ref"`
+	SoftwareRef  *adapter.ResourceRef    `json:"software_ref"`
+	And          []adapter.DeviceFilter  `json:"and"`
+	Recursive    bool                    `json:"recursive"`
+	CountOnly    bool                    `json:"count_only"`
+	Offset       int                     `json:"offset"`
+	Sort         []adapter.DeviceSort    `json:"sort"`
+	Filter       *adapter.DeviceFilter   `json:"filter"`
+	Group        string                  `json:"group"`
+	Fields       []adapter.DeviceField   `json:"fields"`
+	Limit        *int                    `json:"limit"`
 }
 
 func (h *Handler) decodeQuery(w *responseWriter, r *http.Request, requestID string, input any) bool {
@@ -72,7 +73,7 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 		limit = *input.Limit
 	}
 	page, searchErr := h.client.Devices().Search(r.Context(), adapter.DeviceQuery{
-		RecordRef: input.RecordRef, SelectionRef: input.SelectionRef, SoftwareRef: input.SoftwareRef,
+		User: input.User, RecordRef: input.RecordRef, SelectionRef: input.SelectionRef, SoftwareRef: input.SoftwareRef,
 		And: input.And, Offset: input.Offset, CountOnly: input.CountOnly, Recursive: input.Recursive,
 		Sort: input.Sort, Filter: input.Filter, Group: group, Fields: input.Fields, Limit: limit,
 	})
@@ -101,4 +102,11 @@ func (h *Handler) decodeSearch(ctx context.Context, w http.ResponseWriter, r *ht
 		return errors.Join(ctx.Err(), interruptErr, err)
 	}
 	return err
+}
+func (h *Handler) serveDeviceAccounts(w *responseWriter, r *http.Request, requestID string) {
+	var input adapter.AccountQuery
+	if !h.decodeQuery(w, r, requestID, &input) {
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Devices().Accounts(ctx, input) })
 }

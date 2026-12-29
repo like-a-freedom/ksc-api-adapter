@@ -24,6 +24,7 @@ const (
 	OpListCompetitorInis    Operation = "inventory.competitor_ini.list"
 	OpGetHWInvRules         Operation = "inventory.hardware.rules.get"
 	OpListHWInvColumns      Operation = "inventory.hardware.columns.list"
+	OpSearchDeviceUsers     Operation = "devices.users.search"
 	OpSearchSoftware        Operation = "inventory.software.search"
 	OpReadSoftware          Operation = "devices.software.read"
 	OpListDeviceInvProducts Operation = "devices.inventory.products.list"
@@ -69,6 +70,7 @@ func TagsRulesDescriptors() []OperationDescriptor {
 		readDesc(OpListCompetitorInis, "listCompetitorInis", "InventoryApi.GetSrvCompetitorIniFileInfoList"),
 		readDesc(OpGetHWInvRules, "getHardwareInventoryRules", "HWInvStorage.GetProcessingRules"),
 		readDesc(OpListHWInvColumns, "listHardwareInventoryColumns", "HWInvStorage.EnumDynColumns"),
+		readDesc(OpSearchDeviceUsers, "searchDeviceUsers", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
 		readDesc(OpSearchSoftware, "searchSoftware", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
 		readDesc(OpReadSoftware, "readDeviceSoftware", "HostGroup.GetHostInfo", "InventoryApi.GetHostInvProducts"),
 		readDesc(OpListDeviceInvProducts, "listDeviceInventoryProducts", "HostGroup.GetHostInfo", "InventoryApi.GetHostInvProducts"),

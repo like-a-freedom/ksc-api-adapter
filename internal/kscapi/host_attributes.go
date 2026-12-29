@@ -85,16 +85,17 @@ func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 
 // HostCriteria accepts typed fields and a selection read from QueriesStorage.
 type HostCriteria struct {
-	RecordID     string
-	selection    string
-	SoftwareID   string
-	Name         string
-	FQDN         string
-	AgentVersion string
-	OS           string
-	Address      netip.Addr
-	Status       *int
-	Before       *time.Time
+	Owner, SessionUser *AccountID
+	RecordID           string
+	selection          string
+	SoftwareID         string
+	Name               string
+	FQDN               string
+	AgentVersion       string
+	OS                 string
+	Address            netip.Addr
+	Status             *int
+	Before             *time.Time
 }
 
 func (q HostCriteria) constrain(scope string) (string, error) {
@@ -106,6 +107,12 @@ func (q HostCriteria) constrain(scope string) (string, error) {
 	}
 	if q.selection != "" {
 		parts = append(parts, q.selection)
+	}
+	if q.Owner != nil {
+		parts = append(parts, fmt.Sprintf("(KLHST_WKS_OWNER_ID = 0x%x)", q.Owner[:]))
+	}
+	if q.SessionUser != nil {
+		parts = append(parts, fmt.Sprintf("(KLHST_WKS_SESSION_USER_BINID = 0x%x)", q.SessionUser[:]))
 	}
 	if q.RecordID != "" {
 		if strings.ContainsAny(q.RecordID, "*?[]\x00") {

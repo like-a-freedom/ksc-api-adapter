@@ -97,3 +97,9 @@ For a [specific functionality](https://support.kaspersky.com/help/KSC/17/KSCAPI/
 Use `GET devices/{ref}/products?view=versions` for the Network Agent or another KSC-managed product. This projects only [product versions and dates](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00190.html) from the [installed products map](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00560_a3462eed9c19e7c832333a09301a044aa.html). Use `limit` and `offset` with that view. Omitting `view` preserves the full legacy response.
 
 The value under `version` is the reported build. A Network Agent 17.0.0.3992 can appear under schema version 1.0.0.0. A missing build remains unknown. The installation and last upgrade dates describe the product. The adapter's `read_at` is the observation time. A PC can report Network Agent while the separate software inventory is empty.
+
+## Find a device by user
+
+Submit the exact SAM login or principal name to `POST device-users/search`, for example `{"login":"j.doe","domain":"SALES"}`. The SAM domain is optional. This searches the [current server's accounts](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00119.html). Resolve any ambiguity before using a candidate. The account reference is for device lookups only.
+
+At `POST devices/search` supply the usual group and `user` with that `ref` and an explicit `relation`. Use `owner` for the [recorded owner](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00012.html), or `open_session` for a [reported open session](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00014.html). A user can have multiple devices. An empty session search is inconclusive about ownership.

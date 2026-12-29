@@ -83,6 +83,11 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		record(http.MethodGet, "/v1/update-agents/{ref}/info", perform(h, http.MethodGet, "/v1/update-agents/"+point.String()+"/info", bearerCanary), "")
 	})
+	t.Run("device account", func(t *testing.T) {
+		h, _, _ := accountObserver(t, testDeviceAccount)
+		const input = `{"login":"j.doe","domain":"SALES"}`
+		record(http.MethodPost, accountSearchPath, workflowRequest(h, http.MethodPost, accountSearchPath, input), input)
+	})
 	t.Run("managed product builds", func(t *testing.T) {
 		h, path := productPeer(t, sampleKSCProducts)
 		record(http.MethodGet, "/v1/devices/{ref}/products", perform(h, http.MethodGet, path+"?view=versions", bearerCanary), "")

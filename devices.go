@@ -80,13 +80,18 @@ func (d *Devices) Search(ctx context.Context, q DeviceQuery) (page DevicePage, r
 	authorize := func(resolved *int) error {
 		return c.authorize(searchCtx, Intent{
 			Operation: OpSearchDevices, Impact: ImpactRead, TargetGeneration: c.generation,
-			RecordRef: copyFilterRef(q.RecordRef), SelectionRef: copyFilterRef(q.SelectionRef), SoftwareRef: copyFilterRef(q.SoftwareRef),
+			User: q.User.clone(), RecordRef: copyFilterRef(q.RecordRef), SelectionRef: copyFilterRef(q.SelectionRef), SoftwareRef: copyFilterRef(q.SoftwareRef),
 			And: slices.Clone(and), Offset: q.Offset, CountOnly: q.CountOnly, Recursive: q.Recursive, RequestedGroup: new(q.Group), ResolvedGroupID: resolved,
 			Sort: slices.Clone(order), Filter: filter.clone(), Fields: slices.Clone(fields), Limit: limit,
 		})
 	}
 	if err := authorize(nil); err != nil {
 		return page, err
+	}
+	if q.User != nil {
+		if err := c.constrainUser(&criteria, *q.User); err != nil {
+			return page, err
+		}
 	}
 	if q.RecordRef != nil {
 		key, ok := c.VerifyResourceRef(q.RecordRef.String(), RefKindHostRecord)

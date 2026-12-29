@@ -413,6 +413,7 @@ func tagsRoutes() []route {
 		{method: http.MethodGet, path: "/v1/inventory/competitor-inis", operationID: "listCompetitorInis", serve: (*Handler).serveCompetitorInisList},
 		{method: http.MethodGet, path: "/v1/inventory/hardware/rules", operationID: "getHardwareInventoryRules", serve: (*Handler).serveHWInvRulesGet},
 		{method: http.MethodGet, path: "/v1/inventory/hardware/columns", operationID: "listHardwareInventoryColumns", serve: (*Handler).serveHWInvColumnsList},
+		{method: http.MethodPost, path: "/v1/device-users/search", operationID: "searchDeviceUsers", serve: (*Handler).serveDeviceAccounts},
 		{method: http.MethodPost, path: "/v1/inventory/software/search", operationID: "searchSoftware", serve: (*Handler).serveSoftwareCatalog},
 		{method: http.MethodPost, path: "/v1/devices/{ref}/software", operationID: "readDeviceSoftware", serve: (*Handler).serveDeviceSoftware},
 		{method: http.MethodGet, path: "/v1/devices/{ref}/inventory/products", operationID: "listDeviceInventoryProducts", serve: (*Handler).serveDeviceInvProductsList},

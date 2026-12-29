@@ -12,33 +12,34 @@ import (
 type RefKind string
 
 const (
-	RefKindSoftware     RefKind = "sw_1_"
-	RefKindHostRecord   RefKind = "hrec_1_"
-	RefKindTask         RefKind = "tsk_1_"
-	RefKindPolicy       RefKind = "pol_1_"
-	RefKindProfile      RefKind = "prf_1_"
-	RefKindPackage      RefKind = "pkg_1_"
-	RefKindReport       RefKind = "rpt_1_"
-	RefKindQuery        RefKind = "qry_1_"
-	RefKindIncident     RefKind = "inc_1_"
-	RefKindUser         RefKind = "usr_1_"
-	RefKindSecGroup     RefKind = "sgr_1_"
-	RefKindRole         RefKind = "rol_1_"
-	RefKindServer       RefKind = "srv_1_"
-	RefKindVServer      RefKind = "vsr_1_"
-	RefKindKey          RefKind = "key_1_"
-	RefKindCategory     RefKind = "cat_1_"
-	RefKindMoveRule     RefKind = "mvr_1_"
-	RefKindScanRange    RefKind = "rng_1_"
-	RefKindNlaNetwork   RefKind = "net_1_"
-	RefKindAdOU         RefKind = "ou_1_"
-	RefKindHWInvObj     RefKind = "hwi_1_"
-	RefKindMobileDevice RefKind = "mdev_1_"
+	RefKindDeviceAccount RefKind = "acct_1_"
+	RefKindSoftware      RefKind = "sw_1_"
+	RefKindHostRecord    RefKind = "hrec_1_"
+	RefKindTask          RefKind = "tsk_1_"
+	RefKindPolicy        RefKind = "pol_1_"
+	RefKindProfile       RefKind = "prf_1_"
+	RefKindPackage       RefKind = "pkg_1_"
+	RefKindReport        RefKind = "rpt_1_"
+	RefKindQuery         RefKind = "qry_1_"
+	RefKindIncident      RefKind = "inc_1_"
+	RefKindUser          RefKind = "usr_1_"
+	RefKindSecGroup      RefKind = "sgr_1_"
+	RefKindRole          RefKind = "rol_1_"
+	RefKindServer        RefKind = "srv_1_"
+	RefKindVServer       RefKind = "vsr_1_"
+	RefKindKey           RefKind = "key_1_"
+	RefKindCategory      RefKind = "cat_1_"
+	RefKindMoveRule      RefKind = "mvr_1_"
+	RefKindScanRange     RefKind = "rng_1_"
+	RefKindNlaNetwork    RefKind = "net_1_"
+	RefKindAdOU          RefKind = "ou_1_"
+	RefKindHWInvObj      RefKind = "hwi_1_"
+	RefKindMobileDevice  RefKind = "mdev_1_"
 )
 
 func (k RefKind) valid() bool {
 	switch k {
-	case RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+	case RefKindDeviceAccount, RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,
@@ -85,7 +86,7 @@ func (r *ResourceRef) UnmarshalJSON(data []byte) error {
 // without checking HMAC authority.
 func ParseResourceRef(s string) (ResourceRef, error) {
 	for _, kind := range []RefKind{
-		RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
+		RefKindDeviceAccount, RefKindSoftware, RefKindHostRecord, RefKindTask, RefKindPolicy, RefKindProfile, RefKindPackage, RefKindReport,
 		RefKindQuery, RefKindIncident, RefKindUser, RefKindSecGroup, RefKindRole,
 		RefKindServer, RefKindVServer, RefKindKey, RefKindCategory,
 		RefKindMoveRule, RefKindScanRange, RefKindNlaNetwork, RefKindAdOU, RefKindHWInvObj,
