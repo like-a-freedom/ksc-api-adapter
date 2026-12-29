@@ -752,3 +752,137 @@ func TestTransportErrorOnlyFormatsSafeMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestDoRPCPreflightFailuresAreNotReplayUnsafe(t *testing.T) {
+	t.Run("preflight_canceled", func(t *testing.T) {
+		c, peer := routesClient(t, map[string]ktest.HandlerFunc{
+			"Tasks.RunTask": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+				writeJSON(t, w, `{}`)
+			},
+		}, time.Now)
+		defer closeTransport(t, c)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		var traceID [16]byte
+		res, err := c.doRPC(ctx, newBudget(), traceID, rpcRequest{
+			method:       MethodTasksRun,
+			phase:        "request",
+			payload:      map[string]any{"strTask": "task-1"},
+			replayUnsafe: true,
+		})
+		var tErr *TransportError
+		if !errors.As(err, &tErr) {
+			t.Fatalf("err = %T %v, want *TransportError", err, err)
+		}
+		if res.attempted {
+			t.Fatal("expected attempted=false for pre-flight cancellation")
+		}
+		if tErr.ReplayUnsafe {
+			t.Errorf("ReplayUnsafe = true, want false for pre-flight cancellation")
+		}
+		if tErr.Phase != "admission" {
+			t.Errorf("Phase = %q, want admission", tErr.Phase)
+		}
+		if got := len(peer.Calls()); got != 0 {
+			t.Errorf("peer calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("preflight_marshal_error", func(t *testing.T) {
+		c, peer := routesClient(t, map[string]ktest.HandlerFunc{}, time.Now)
+		defer closeTransport(t, c)
+
+		var traceID [16]byte
+		res, err := c.doRPC(t.Context(), newBudget(), traceID, rpcRequest{
+			method:       MethodTasksRun,
+			phase:        "request",
+			payload:      map[string]any{"bad": make(chan int)},
+			replayUnsafe: true,
+		})
+		var tErr *TransportError
+		if !errors.As(err, &tErr) {
+			t.Fatalf("err = %T %v, want *TransportError", err, err)
+		}
+		if res.attempted {
+			t.Fatal("expected attempted=false for marshal error")
+		}
+		if tErr.ReplayUnsafe {
+			t.Errorf("ReplayUnsafe = true, want false for marshal error")
+		}
+		if tErr.Phase != "validation" {
+			t.Errorf("Phase = %q, want validation", tErr.Phase)
+		}
+		if got := len(peer.Calls()); got != 0 {
+			t.Errorf("peer calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("preflight_budget_exceeded", func(t *testing.T) {
+		c, peer := routesClient(t, map[string]ktest.HandlerFunc{
+			"Tasks.RunTask": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+				writeJSON(t, w, `{}`)
+			},
+		}, time.Now)
+		defer closeTransport(t, c)
+
+		exhausted := &Budget{MaxRPCs: 1, MaxBytes: 1024, ReserveRPCs: 1, ReserveBytes: 64}
+		var traceID [16]byte
+		res, err := c.doRPC(t.Context(), exhausted, traceID, rpcRequest{
+			method:       MethodTasksRun,
+			phase:        "request",
+			payload:      map[string]any{"strTask": "task-1"},
+			replayUnsafe: true,
+		})
+		var tErr *TransportError
+		if !errors.As(err, &tErr) {
+			t.Fatalf("err = %T %v, want *TransportError", err, err)
+		}
+		if !errors.Is(err, ErrBudgetExceeded) {
+			t.Errorf("err = %v, want ErrBudgetExceeded", err)
+		}
+		if res.attempted {
+			t.Fatal("expected attempted=false for budget exhaustion")
+		}
+		if tErr.ReplayUnsafe {
+			t.Errorf("ReplayUnsafe = true, want false for pre-flight budget exhaustion")
+		}
+		if tErr.Phase != "budget" {
+			t.Errorf("Phase = %q, want budget", tErr.Phase)
+		}
+		if got := len(peer.Calls()); got != 0 {
+			t.Errorf("peer calls = %d, want 0", got)
+		}
+	})
+
+	t.Run("post_dispatch_response_budget_stays_replay_unsafe", func(t *testing.T) {
+		c, peer := routesClient(t, map[string]ktest.HandlerFunc{
+			"Tasks.RunTask": func(w http.ResponseWriter, _ *http.Request, _ ktest.Call) {
+				writeJSON(t, w, `{"padding":"0123456789abcdef0123456789abcdef"}`)
+			},
+		}, time.Now)
+		defer closeTransport(t, c)
+
+		tightBytes := &Budget{MaxRPCs: 4, MaxBytes: 8, ReserveRPCs: 1, ReserveBytes: 2}
+		var traceID [16]byte
+		res, err := c.doRPC(t.Context(), tightBytes, traceID, rpcRequest{
+			method:       MethodTasksRun,
+			phase:        "request",
+			payload:      map[string]any{"strTask": "task-1"},
+			replayUnsafe: true,
+		})
+		var tErr *TransportError
+		if !errors.As(err, &tErr) {
+			t.Fatalf("err = %T %v, want *TransportError", err, err)
+		}
+		if !res.attempted {
+			t.Fatal("expected attempted=true after server dispatch")
+		}
+		if !tErr.ReplayUnsafe {
+			t.Errorf("ReplayUnsafe = false, want true for post-dispatch read failure")
+		}
+		if got := len(peer.Calls()); got != 1 {
+			t.Errorf("peer calls = %d, want 1", got)
+		}
+	})
+}

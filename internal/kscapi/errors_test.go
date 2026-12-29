@@ -23,7 +23,7 @@ func TestTransportErrorUnsupportedMethodAndResourceUnavailable(t *testing.T) {
 		t.Fatal("expected HTTP 404 to classify as unsupported method")
 	}
 
-	for _, method := range []string{MethodFindGroups, MethodUpdateGroup, MethodRemoveGroup, MethodUpdateHost, MethodMoveHostsToGroup, MethodRemoveHosts} {
+	for _, method := range []string{MethodFindGroups, MethodUpdateGroup, MethodRemoveGroup, MethodUpdateHost, MethodMoveHostsToGroup, MethodRemoveHosts, MethodTasksRun} {
 		err := &TransportError{Method: method, HTTPStatus: http.StatusOK, PxgError: &PxgError{Module: "KLSTD", Code: 1186}}
 		if !err.ResourceUnavailable() {
 			t.Fatalf("expected %s KLSTD 1186 to classify as ResourceUnavailable", method)

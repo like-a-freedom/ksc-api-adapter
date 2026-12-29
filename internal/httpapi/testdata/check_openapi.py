@@ -120,6 +120,8 @@ for action in task_control_previews:
     check(schema_ref_name(operation_schema(path, "post")) == "Preview", f"{action} preview response")
 
     write_path = f"/v1/tasks/{{ref}}/{action}"
+    write_ref = next(p for p in spec["paths"][write_path]["parameters"] if p.get("name") == "ref" and p.get("in") == "path")
+    check(schema_ref_name(write_ref["schema"]) == "TaskRef", f"{action} path ref must use TaskRef")
     write_params = [p.get("$ref") for p in spec["paths"][write_path]["post"].get("parameters", [])]
     check("#/components/parameters/IfMatchRequired" in write_params, f"{action} requires IfMatchRequired")
     check("#/components/parameters/IfMatch" not in write_params, f"{action} must not use optional IfMatch")

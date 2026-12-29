@@ -12,6 +12,8 @@ import (
 
 const (
 	deploymentAssignmentTargetLimit = 100
+	// deploymentTaskRunCommitRPCs covers Tasks.GetTaskGroup and Tasks.RunTask.
+	deploymentTaskRunCommitRPCs = 2
 	// manualInstallationCommitAndVerifyRPCs covers 1 AddTask call plus 6 verification reads:
 	// GetTaskGroup, GetTask, GetTaskData, GetTaskStartEvent, GetTaskStatistics2, and GetPackageInfo2.
 	manualInstallationCommitAndVerifyRPCs = 7
@@ -107,7 +109,7 @@ func (d *Deployments) RunTask(ctx context.Context, ref ResourceRef, input Deploy
 	if !ok {
 		return invalidReference()
 	}
-	return c.runExtOp(ctx, OpRunDeploymentTask, 0, func(ctx context.Context, b *kscapi.Budget, tr *telemetry.Trace) error {
+	err = c.runExtOp(ctx, OpRunDeploymentTask, 0, func(ctx context.Context, b *kscapi.Budget, tr *telemetry.Trace) error {
 		task, readErr := d.readTask(ctx, b, tr, taskID, ref)
 		if readErr != nil {
 			return readErr
@@ -123,6 +125,9 @@ func (d *Deployments) RunTask(ctx context.Context, ref ResourceRef, input Deploy
 		if !preview.CanRun {
 			return apiError(ErrInvalidRequest, "task scope or effect is not safe to run", nil)
 		}
+		if b.RemainingOrdinaryRPCs() < deploymentTaskRunCommitRPCs {
+			return kscapi.ErrBudgetExceeded
+		}
 		currentGroup, groupErr := c.Tasks().currentGroup(ctx, b, OpGetTaskDeployment, taskID)
 		if groupErr != nil {
 			return groupErr
@@ -135,6 +140,10 @@ func (d *Deployments) RunTask(ctx context.Context, ref ResourceRef, input Deploy
 		}
 		return c.native.RunTask(ctx, b, taskID)
 	})
+	if err != nil {
+		return upstreamError("could not run deployment task", err)
+	}
+	return nil
 }
 
 func (d *Deployments) PreviewManualInstallation(ctx context.Context, input ManualInstallationInput) (ManualInstallationPreview, error) {
@@ -198,6 +207,9 @@ func (d *Deployments) authorizeDeploymentWrite(ctx context.Context, operation Op
 		} else if assignment.hasTaskGroup && assignment.taskGroupID >= 0 {
 			groupIDs = append(groupIDs, int(assignment.taskGroupID))
 		}
+		if len(groupIDs) > 0 && !assignment.rootIDs.valid() {
+			return apiError(ErrUpstreamError, "group roots were not verified", nil)
+		}
 		for _, groupID := range groupIDs {
 			ref, err := groupRecordRefWithRoots(d.client.key, d.client.generation, groupID, assignment.rootIDs)
 			if err != nil {
@@ -242,11 +254,11 @@ func (d *Deployments) CreateManualInstallation(ctx context.Context, input Manual
 		if tagErr != nil || !actual.Equal(expected) {
 			return &Error{Code: ErrPreconditionFailed, Message: "package or target identity changed since preview"}
 		}
+		if !preview.CanCreate && preview.BlockingReason != "insufficient_rpc_budget" {
+			return apiError(ErrInvalidRequest, "package and target scope are not compatible", nil)
+		}
 		if b.RemainingOrdinaryRPCs() < manualInstallationCommitAndVerifyRPCs {
 			return kscapi.ErrBudgetExceeded
-		}
-		if !preview.CanCreate {
-			return apiError(ErrInvalidRequest, "package and target scope are not compatible", nil)
 		}
 		if authErr := d.authorizeDeploymentWrite(ctx, OpCreateManualInstallation, len(input.TargetRefs), nil, preview.Targets); authErr != nil {
 			return authErr
@@ -580,6 +592,13 @@ func (d *Deployments) readTask(ctx context.Context, b *kscapi.Budget, tr *teleme
 	if assignment.Kind == "group" && (!hasDataGroupID || taskGroupID < 0 || int64(assignment.taskGroupID) != taskGroupID) {
 		return TaskDeployment{}, &Error{Code: ErrPreconditionFailed, Message: "task group assignment changed while it was read"}
 	}
+	if taskGroupID >= 0 && !view.Assignment.rootIDs.valid() {
+		roots, rootsErr := c.readGroupRootIDs(ctx, b, tr.ID, "", nil)
+		if rootsErr != nil {
+			return TaskDeployment{}, rootsErr
+		}
+		view.Assignment.rootIDs = roots
+	}
 	view.Assignment.taskGroupID = taskGroupID
 	view.Assignment.hasTaskGroup = true
 	view.ETag = deploymentTaskETag(view)
@@ -844,7 +863,7 @@ func parseConfiguredDeploymentHosts(value any) ([]configuredDeploymentHost, bool
 func (d *Deployments) readFixedAssignment(ctx context.Context, b *kscapi.Budget, tr *telemetry.Trace, raw any, roots groupRootIDs) (DeploymentAssignment, error) {
 	configured, ok := parseConfiguredDeploymentHosts(raw)
 	if !ok {
-		return DeploymentAssignment{Kind: "unknown", Coverage: "unknown", Issue: "fixed_assignment_unreadable"}, nil
+		return DeploymentAssignment{Kind: "unknown", Coverage: "unknown", Issue: "fixed_assignment_unreadable", rootIDs: roots}, nil
 	}
 	assignment := DeploymentAssignment{Kind: "fixed_devices", ConfiguredCount: deploymentPointer(len(configured)), Coverage: "unknown", rootIDs: roots}
 	ids := make([]string, 0, len(configured))

@@ -75,6 +75,7 @@ func (h *Handler) serveDeploymentRunPreview(w *responseWriter, r *http.Request, 
 		h.writeOperationError(w, requestID, err)
 		return
 	}
+	// Matches serveDeploymentRun's max(1, len(targetRefs)) floor.
 	preview.WouldBeAllowed = preview.WouldBeAllowed && h.deploymentWriteAllowed(r.Context(), adapter.OpRunDeploymentTask, max(preview.SelectedCount, 1), preview.Task.Assignment.GroupRef)
 	w.Header().Set("ETag", preview.ETag)
 	h.writeJSONResult(w, requestID, http.StatusOK, preview)

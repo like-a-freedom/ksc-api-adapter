@@ -524,6 +524,9 @@ func TestDeploymentManualInstallationReceiptDistinguishesExecutionHistory(t *tes
 			if receipt.Ref == "" {
 				t.Fatalf("missing ref in receipt: %s", created.Body.String())
 			}
+			if got, want := created.Header().Get("Location"), "/v1/tasks/"+receipt.Ref+"/deployment"; got != want {
+				t.Errorf("Location header = %q, want %q", got, want)
+			}
 			if receipt.State != tc.wantState {
 				t.Errorf("state = %q, want %q: %s", receipt.State, tc.wantState, created.Body.String())
 			}
@@ -1247,25 +1250,26 @@ func TestDeploymentManualInstallationFailsBeforeAddTaskOnKnownBudgetShortfall(t 
 	})
 }
 
-func TestDeploymentRunPreviewExactTargetChunkedCoverage(t *testing.T) {
-	extractRequestedHosts := func(filter string) []string {
-		const prefix = `(KLHST_WKS_HOSTNAME = "`
-		var out []string
-		rest := filter
-		for {
-			idx := strings.Index(rest, prefix)
-			if idx < 0 {
-				return out
-			}
-			rest = rest[idx+len(prefix):]
-			end := strings.IndexByte(rest, '"')
-			if end < 0 {
-				return out
-			}
-			out = append(out, rest[:end])
-			rest = rest[end+1:]
+func extractRequestedHosts(filter string) []string {
+	const prefix = `(KLHST_WKS_HOSTNAME = "`
+	var out []string
+	rest := filter
+	for {
+		idx := strings.Index(rest, prefix)
+		if idx < 0 {
+			return out
 		}
+		rest = rest[idx+len(prefix):]
+		end := strings.IndexByte(rest, '"')
+		if end < 0 {
+			return out
+		}
+		out = append(out, rest[:end])
+		rest = rest[end+1:]
 	}
+}
+
+func TestDeploymentRunPreviewExactTargetChunkedCoverage(t *testing.T) {
 
 	type previewResponse struct {
 		Task struct {
@@ -1600,6 +1604,519 @@ func TestDeploymentRunPreviewExactTargetChunkedCoverage(t *testing.T) {
 		}
 		if calls := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/HostGroup.FindHosts"); calls != 5 {
 			t.Fatalf("FindHosts calls = %d, want 5", calls)
+		}
+	})
+}
+
+func TestDeploymentResolveBudgetExceededReturnsRetryAfter(t *testing.T) {
+	peer := kscapitest.NewPeer(t)
+	peer.On(http.MethodPost, func(w http.ResponseWriter, r *http.Request, call kscapitest.Call) {
+		switch call.Method {
+		case "/api/v1.0/Session.StartSession":
+			kscapitest.WriteSession(t, w, "resolve-budget-session")
+		case "/api/v1.0/Session.EndSession":
+			writeHTTPResponse(t, w, `{}`)
+		case "/api/v1.0/PackagesApi.GetPackageInfo2":
+			writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"12.2","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := []string{"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get"}
+	policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+		TargetGeneration:  workflowScope,
+		AllowOperations:   ops,
+		RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := adapter.NewClient(adapter.Config{
+		Endpoint:         peer.Endpoint(),
+		TargetGeneration: workflowScope,
+		ReferenceKey:     key,
+		RootCAs:          peer.CertPool(),
+		Limits:           adapter.Limits{MaxRPCs: 2},
+		Credentials: func(context.Context) (adapter.Credentials, error) {
+			return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+		},
+		Authorize: policy.Authorize,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeHTTPTestClient(t, client) })
+	h, err := NewHandler(HandlerConfig{
+		Client:      client,
+		BearerToken: bearerCanary,
+		MaxInFlight: 4,
+		MaxQueue:    4,
+		Policy:      policy,
+		Logger:      slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgRef, err := client.EncodeIntResourceRef(adapter.RefKindPackage, 19)
+	if err != nil {
+		t.Fatal(err)
+	}
+	devRef := makeSignedTestDeviceRef(t, key, workflowScope, deploymentTestHost, deploymentTestInstance)
+	body := jsonBody(t, adapter.ManualInstallationInput{
+		PackageRef: pkgRef,
+		Name:       deploymentTestName,
+		TargetRefs: []adapter.DeviceRef{devRef},
+	})
+	rec := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", body, `"rev:pkg:1"`)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got == "" {
+		t.Fatalf("missing Retry-After header on 429 from Resolve: %v", rec.Header())
+	}
+}
+
+func TestDeploymentRunExistingAssignment101TargetsWarmVsColdBudget(t *testing.T) {
+	new101Lab := func(t *testing.T, warm bool, limits adapter.Limits) (*Handler, *kscapitest.Peer, adapter.ResourceRef, string) {
+		t.Helper()
+		const assignedCount = 101
+		hostList := make([]map[string]any, 0, assignedCount)
+		byName := make(map[string]map[string]any, assignedCount)
+		for i := range assignedCount {
+			host := fmt.Sprintf("existing-host-%03d", i)
+			instance := fmt.Sprintf("existing-inst-%03d", i)
+			hostList = append(hostList, map[string]any{
+				"type": "params",
+				"value": map[string]any{
+					"HostName":    host,
+					"Preliminary": false,
+				},
+			})
+			byName[host] = map[string]any{
+				"KLHST_WKS_HOSTNAME": host,
+				"KLHST_INSTANCEID":   instance,
+				"KLVSRV_ID":          0,
+				"KLHST_WKS_GROUPID":  1,
+				"KLHST_WKS_DN":       "Linux endpoint " + host,
+				"KLHST_WKS_OS_NAME":  "Linux",
+				"KLHST_WKS_PTYPE":    6,
+				"KLHST_WKS_STATUS":   4,
+			}
+		}
+		taskDataBytes, err := json.Marshal(map[string]any{
+			"PxgRetVal": map[string]any{
+				"TASKSCH_TYPE": 0,
+				"TASK_INFO_PARAMS": map[string]any{
+					"DisplayName":                     deploymentTestName,
+					"PRTS_TASK_GROUPID":               -1,
+					"PRTS_TASK_TARGET_COMPUTERS_TYPE": 1,
+					"klprts-TaskScheduleSubtype":      256,
+					"HostList":                        hostList,
+				},
+				"TASK_ADDITIONAL_PARAMS": map[string]any{
+					"KLTSKDPL_PACKAGE_PRODUCT":              19,
+					"KLTSK_RI_CHECK_OS":                     true,
+					"KLTSK_RI_USE_NAGENT":                   true,
+					"KLTSK_RI_USE_SHARE":                    false,
+					"KLTSK_RI_USE_SHARE_SRV":                false,
+					"KLTSK_RI_USE_SHARE_UA":                 false,
+					"KLTSK_RU_REBOOT_IMMEDIATELY":           false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":        false,
+					"KLTSK_RU_FORCE_APPS_CLOSED":            false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD": 0,
+					"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":   0,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("marshal task data: %v", err)
+		}
+		var (
+			mu        sync.Mutex
+			accSeq    int
+			accessors = make(map[string][]map[string]any)
+		)
+		peer := kscapitest.NewPeer(t)
+		peer.On(http.MethodPost, func(w http.ResponseWriter, r *http.Request, call kscapitest.Call) {
+			switch call.Method {
+			case "/api/v1.0/Session.StartSession":
+				kscapitest.WriteSession(t, w, "run-101-session")
+			case "/api/v1.0/Session.EndSession", "/api/v1.0/ChunkAccessor.Release":
+				writeHTTPResponse(t, w, `{}`)
+			case "/api/v1.0/HostGroup.GroupIdGroups":
+				writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+			case "/api/v1.0/HostGroup.GroupIdUnassigned":
+				writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
+			case "/api/v1.0/HostGroup.GetGroupInfoEx":
+				var in struct {
+					ID int `json:"nGroupId"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Error(decErr)
+				}
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":{"id":%d,"parentId":-1,"name":"Group %d","KLGRP_CHLDGRP_CNT":0,"KLGRP_CHLDHST_CNT":0}}`, in.ID, in.ID))
+			case "/api/v1.0/PackagesApi.GetPackageInfo2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"12.2","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+			case "/api/v1.0/HostGroup.FindHosts":
+				var in struct {
+					Filter string `json:"wstrFilter"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode FindHosts: %v", decErr)
+					return
+				}
+				names := extractRequestedHosts(in.Filter)
+				rows := make([]map[string]any, 0, len(names))
+				for _, name := range names {
+					rows = append(rows, byName[name])
+				}
+				mu.Lock()
+				accSeq++
+				accID := fmt.Sprintf("acc-101-%d", accSeq)
+				accessors[accID] = rows
+				mu.Unlock()
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":%d,"strAccessor":%q}`, len(rows), accID))
+			case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+				var in struct {
+					Accessor string `json:"strAccessor"`
+					Start    int    `json:"nStart"`
+					Count    int    `json:"nCount"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode GetItemsChunk: %v", decErr)
+					return
+				}
+				mu.Lock()
+				rows := accessors[in.Accessor]
+				mu.Unlock()
+				if in.Start >= len(rows) {
+					kscapitest.WriteChunk(t, w, nil)
+					return
+				}
+				end := min(in.Start+in.Count, len(rows))
+				kscapitest.WriteChunk(t, w, rows[in.Start:end])
+			case "/api/v1.0/Tasks.GetTaskGroup":
+				writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+			case "/api/v1.0/Tasks.GetTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
+			case "/api/v1.0/Tasks.GetTaskData":
+				writeHTTPResponse(t, w, string(taskDataBytes))
+			case "/api/v1.0/Tasks.GetTaskStartEvent":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
+			case "/api/v1.0/Tasks.GetTaskStatistics2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			case "/api/v1.0/Tasks.RunTask":
+				writeHTTPResponse(t, w, `{}`)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops := []string{"tasks.deployment.get", "tasks.deployment.run", "devices.get", "packages.deployment.get"}
+		policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+			TargetGeneration:  workflowScope,
+			AllowOperations:   ops,
+			RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		newClient := func(l adapter.Limits) *adapter.Client {
+			c, err := adapter.NewClient(adapter.Config{
+				Endpoint:         peer.Endpoint(),
+				TargetGeneration: workflowScope,
+				ReferenceKey:     key,
+				RootCAs:          peer.CertPool(),
+				Limits:           l,
+				Credentials: func(context.Context) (adapter.Credentials, error) {
+					return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+				},
+				Authorize: policy.Authorize,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeHTTPTestClient(t, c) })
+			return c
+		}
+		previewClient := newClient(adapter.Limits{MaxRPCs: 16})
+		taskRef, err := previewClient.EncodeResourceRef(adapter.RefKindTask, deploymentTestTaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview, err := previewClient.Deployments().PreviewTaskRun(t.Context(), taskRef, adapter.DeploymentRunInput{AssignmentMode: "existing_assignment"})
+		if err != nil || !preview.CanRun {
+			t.Fatalf("preview = %+v, err=%v", preview, err)
+		}
+		runClient := previewClient
+		if !warm {
+			runClient = newClient(limits)
+		}
+		h, err := NewHandler(HandlerConfig{
+			Client:      runClient,
+			BearerToken: bearerCanary,
+			MaxInFlight: 4,
+			MaxQueue:    4,
+			Policy:      policy,
+			Logger:      slog.New(slog.DiscardHandler),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h, peer, taskRef, preview.ETag
+	}
+
+	t.Run("warm_session_succeeds", func(t *testing.T) {
+		h, peer, taskRef, etag := new101Lab(t, true, adapter.Limits{MaxRPCs: 16})
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "existing_assignment"})
+		callStart := len(peer.Calls())
+		rec := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run", body, etag)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("warm 101-target run = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		if got := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/Tasks.RunTask"); got != 1 {
+			t.Fatalf("Tasks.RunTask calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("tight_budget_returns_429_before_run_task", func(t *testing.T) {
+		// With MaxRPCs=15 and ReserveRPCs=2, 13 ordinary RPCs remain.
+		// Step 10 Resolve uses 13 ordinary RPCs (including StartSession) and warms the session.
+		// RunTask then uses 12 ordinary RPCs, leaving 1 ordinary (< 2 commit RPCs), so it returns 429 + Retry-After before Tasks.RunTask.
+		h, peer, taskRef, etag := new101Lab(t, false, adapter.Limits{MaxRPCs: 15})
+		body := jsonBody(t, adapter.DeploymentRunInput{AssignmentMode: "existing_assignment"})
+		callStart := len(peer.Calls())
+		rec := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/tasks/"+taskRef.String()+"/deployment/run", body, etag)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("tight-budget 101-target run = %d, want 429: %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Retry-After"); got == "" {
+			t.Fatalf("missing Retry-After header on 429: %v", rec.Header())
+		}
+		if got := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/Tasks.RunTask"); got != 0 {
+			t.Fatalf("Tasks.RunTask calls = %d, want 0", got)
+		}
+	})
+}
+
+func TestDeploymentManualInstallationColdSessionBudgets(t *testing.T) {
+	newColdInstallLab := func(t *testing.T, hostCount int, limits adapter.Limits) (*Handler, *kscapitest.Peer, adapter.ManualInstallationInput, string) {
+		t.Helper()
+		type hostSpec struct{ host, instance string }
+		hosts := make([]hostSpec, 0, hostCount)
+		byName := make(map[string]map[string]any, hostCount)
+		hostList := make([]map[string]any, 0, hostCount)
+		for i := range hostCount {
+			hs := hostSpec{
+				host:     fmt.Sprintf("cold-host-%02d", i),
+				instance: fmt.Sprintf("cold-inst-%02d", i),
+			}
+			hosts = append(hosts, hs)
+			hostList = append(hostList, map[string]any{
+				"type":  "params",
+				"value": map[string]any{"HostName": hs.host, "Preliminary": false},
+			})
+			byName[hs.host] = map[string]any{
+				"KLHST_WKS_HOSTNAME": hs.host,
+				"KLHST_INSTANCEID":   hs.instance,
+				"KLVSRV_ID":          0,
+				"KLHST_WKS_GROUPID":  1,
+				"KLHST_WKS_DN":       "Linux endpoint " + hs.host,
+				"KLHST_WKS_OS_NAME":  "Linux",
+				"KLHST_WKS_PTYPE":    6,
+				"KLHST_WKS_STATUS":   4,
+			}
+		}
+		taskDataBytes, err := json.Marshal(map[string]any{
+			"PxgRetVal": map[string]any{
+				"TASKSCH_TYPE": 0,
+				"TASK_INFO_PARAMS": map[string]any{
+					"DisplayName":                     deploymentTestName,
+					"PRTS_TASK_GROUPID":               -1,
+					"PRTS_TASK_TARGET_COMPUTERS_TYPE": 1,
+					"klprts-TaskScheduleSubtype":      256,
+					"HostList":                        hostList,
+				},
+				"TASK_ADDITIONAL_PARAMS": map[string]any{
+					"KLTSKDPL_PACKAGE_PRODUCT":              19,
+					"KLTSK_RI_CHECK_OS":                     true,
+					"KLTSK_RI_USE_NAGENT":                   true,
+					"KLTSK_RI_USE_SHARE":                    false,
+					"KLTSK_RI_USE_SHARE_SRV":                false,
+					"KLTSK_RI_USE_SHARE_UA":                 false,
+					"KLTSK_RU_REBOOT_IMMEDIATELY":           false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT":        false,
+					"KLTSK_RU_FORCE_APPS_CLOSED":            false,
+					"KLTSK_RU_REBOOT_ASK_FOR_REBOOT_PERIOD": 0,
+					"KLTSK_RU_REBOOT_FORCE_REBOOT_PERIOD":   0,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var (
+			mu        sync.Mutex
+			accSeq    int
+			accessors = make(map[string][]map[string]any)
+		)
+		peer := kscapitest.NewPeer(t)
+		peer.On(http.MethodPost, func(w http.ResponseWriter, r *http.Request, call kscapitest.Call) {
+			switch call.Method {
+			case "/api/v1.0/Session.StartSession":
+				kscapitest.WriteSession(t, w, "cold-install-session")
+			case "/api/v1.0/Session.EndSession", "/api/v1.0/ChunkAccessor.Release":
+				writeHTTPResponse(t, w, `{}`)
+			case "/api/v1.0/HostGroup.GroupIdGroups":
+				writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+			case "/api/v1.0/HostGroup.GroupIdUnassigned":
+				writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
+			case "/api/v1.0/PackagesApi.GetPackageInfo2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"KLPKG_NPI_NAME":"linux-endpoint","KLPKG_NPI_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","KLPKG_NPI_PRODUCT_VERSION":"12.2","KLPKG_NPI_EXTRA_DATA":{"KLPKG_PLATFORM":6,"KLPKG_TYPE":1,"KLPKG_PRD_TYPE":2,"KLPKG_FORMAT":1}}}}`)
+			case "/api/v1.0/HostGroup.FindHosts":
+				var in struct {
+					Filter string `json:"wstrFilter"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode FindHosts: %v", decErr)
+					return
+				}
+				names := extractRequestedHosts(in.Filter)
+				rows := make([]map[string]any, 0, len(names))
+				for _, name := range names {
+					rows = append(rows, byName[name])
+				}
+				mu.Lock()
+				accSeq++
+				accID := fmt.Sprintf("acc-cold-%d", accSeq)
+				accessors[accID] = rows
+				mu.Unlock()
+				writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":%d,"strAccessor":%q}`, len(rows), accID))
+			case "/api/v1.0/ChunkAccessor.GetItemsChunk":
+				var in struct {
+					Accessor string `json:"strAccessor"`
+					Start    int    `json:"nStart"`
+				}
+				if decErr := json.Unmarshal(call.Body, &in); decErr != nil {
+					t.Errorf("decode GetItemsChunk: %v", decErr)
+					return
+				}
+				mu.Lock()
+				rows := accessors[in.Accessor]
+				mu.Unlock()
+				if in.Start >= len(rows) {
+					kscapitest.WriteChunk(t, w, nil)
+					return
+				}
+				// Serve exactly 1 row per chunk to exercise worst-case chunk paging.
+				kscapitest.WriteChunk(t, w, rows[in.Start:in.Start+1])
+			case "/api/v1.0/Tasks.AddTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":"`+deploymentTestTaskID+`"}`)
+			case "/api/v1.0/Tasks.GetTaskGroup":
+				writeHTTPResponse(t, w, `{"PxgRetVal":-1}`)
+			case "/api/v1.0/Tasks.GetTask":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"TASK_UNIQUE_ID":"`+deploymentTestTaskID+`","TASK_NAME":"Remote Installation","DisplayName":"`+deploymentTestName+`","TASKID_PRODUCT_NAME":"Kaspersky Endpoint Security for Linux","TASKID_VERSION":"12.2"}}`)
+			case "/api/v1.0/Tasks.GetTaskData":
+				writeHTTPResponse(t, w, string(taskDataBytes))
+			case "/api/v1.0/Tasks.GetTaskStartEvent":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"EVENT_TYPE":"PRTS_EVENT_NONE"}}`)
+			case "/api/v1.0/Tasks.GetTaskStatistics2":
+				writeHTTPResponse(t, w, `{"PxgRetVal":{"1":0,"2":0,"4":0,"8":0,"16":0,"32":0,"64":0,"KLTSK_NEED_RBT_CNT":0,"GNRL_COMPLETED_PERCENT":0}}`)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		key, err := adapter.NewReferenceKey(bytes.Repeat([]byte{0x42}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops := []string{"deployments.install.create", "tasks.deployment.get", "devices.get", "packages.deployment.get"}
+		policy, err := adapter.NewCapabilityPolicy(adapter.CapabilityPolicyConfig{
+			TargetGeneration:  workflowScope,
+			AllowOperations:   ops,
+			RequireIfMatchFor: []adapter.Impact{adapter.ImpactUpdate, adapter.ImpactDestructive},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		newClient := func(l adapter.Limits) *adapter.Client {
+			c, err := adapter.NewClient(adapter.Config{
+				Endpoint:         peer.Endpoint(),
+				TargetGeneration: workflowScope,
+				ReferenceKey:     key,
+				RootCAs:          peer.CertPool(),
+				Limits:           l,
+				Credentials: func(context.Context) (adapter.Credentials, error) {
+					return adapter.PasswordCredentials("http-test-user", passwordCanary), nil
+				},
+				Authorize: policy.Authorize,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeHTTPTestClient(t, c) })
+			return c
+		}
+		previewClient := newClient(adapter.Limits{MaxRPCs: 16})
+		pkgRef, err := previewClient.EncodeIntResourceRef(adapter.RefKindPackage, 19)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs := make([]adapter.DeviceRef, 0, len(hosts))
+		for _, hs := range hosts {
+			refs = append(refs, makeSignedTestDeviceRef(t, key, workflowScope, hs.host, hs.instance))
+		}
+		input := adapter.ManualInstallationInput{PackageRef: pkgRef, Name: deploymentTestName, TargetRefs: refs}
+		preview, err := previewClient.Deployments().PreviewManualInstallation(t.Context(), input)
+		if err != nil {
+			t.Fatalf("preview error: %v", err)
+		}
+		coldClient := newClient(limits)
+		h, err := NewHandler(HandlerConfig{
+			Client:      coldClient,
+			BearerToken: bearerCanary,
+			MaxInFlight: 4,
+			MaxQueue:    4,
+			Policy:      policy,
+			Logger:      slog.New(slog.DiscardHandler),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h, peer, input, preview.ETag
+	}
+
+	t.Run("1_target_cold_succeeds_under_default_16", func(t *testing.T) {
+		h, peer, input, etag := newColdInstallLab(t, 1, adapter.Limits{MaxRPCs: 16})
+		callStart := len(peer.Calls())
+		rec := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", jsonBody(t, input), etag)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("cold 1-target install = %d, want 201: %s", rec.Code, rec.Body.String())
+		}
+		if got := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/Tasks.AddTask"); got != 1 {
+			t.Fatalf("Tasks.AddTask calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("4_hosts_1_row_per_chunk_tight_budget_fails_before_add_task_with_429", func(t *testing.T) {
+		h, peer, input, etag := newColdInstallLab(t, 4, adapter.Limits{MaxRPCs: 15})
+		callStart := len(peer.Calls())
+		rec := deploymentRequestWithIfMatch(h, http.MethodPost, "/v1/deployments/install", jsonBody(t, input), etag)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("4-host 1-row/chunk install = %d, want 429: %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Retry-After"); got == "" {
+			t.Fatalf("missing Retry-After header on 429: %v", rec.Header())
+		}
+		if got := countHTTPCalls(peer.Calls()[callStart:], "/api/v1.0/Tasks.AddTask"); got != 0 {
+			t.Fatalf("Tasks.AddTask calls = %d, want 0", got)
 		}
 	})
 }

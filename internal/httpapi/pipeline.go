@@ -237,7 +237,16 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 			if status == http.StatusForbidden || code == string(adapter.ErrInvalidReference) {
 				status, code, title = http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found"
 			}
-			WriteProblem(w, status, code, title, requestID, "", nil)
+			var extra http.Header
+			if status == http.StatusTooManyRequests || (status == http.StatusServiceUnavailable && code != string(adapter.ErrCanceled)) {
+				delay := time.Second
+				var apiErr *adapter.Error
+				if errors.As(err, &apiErr) && apiErr.RetryAfter > 0 {
+					delay = apiErr.RetryAfter
+				}
+				extra = retryAfter(delay)
+			}
+			writeProblem(w, status, code, title, requestID, "", nil, extra)
 			emitAudit(adapter.OutcomeRejected, "", status, adapter.ErrorCode(code))
 			return
 		}

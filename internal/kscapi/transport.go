@@ -165,19 +165,19 @@ func (rpc rpcRequest) failure(status int, err error) *TransportError {
 
 func (c *Client) doRPC(ctx context.Context, budget *Budget, traceID [16]byte, rpc rpcRequest) (result rpcResult, retErr error) {
 	if err := ctx.Err(); err != nil {
-		return rpcResult{}, rpc.failure(0, err)
+		return rpcResult{}, transportErr(rpc.method, "admission", false, err)
 	}
 	body, err := json.Marshal(rpc.payload)
 	if err != nil {
-		return rpcResult{}, rpc.failure(0, err)
+		return rpcResult{}, transportErr(rpc.method, "validation", false, err)
 	}
 	requestID, err := makeRequestID(traceID)
 	if err != nil {
-		return rpcResult{}, rpc.failure(0, err)
+		return rpcResult{}, transportErr(rpc.method, "validation", false, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+rpc.method, bytes.NewReader(body))
 	if err != nil {
-		return rpcResult{}, rpc.failure(0, err)
+		return rpcResult{}, transportErr(rpc.method, "validation", false, err)
 	}
 	// Explicit safe recovery rebuilds a fresh request after confirmed expiry.
 	req.GetBody = nil
@@ -191,7 +191,7 @@ func (c *Client) doRPC(ctx context.Context, budget *Budget, traceID [16]byte, rp
 		req.Header.Set("Authorization", rpc.authorization)
 	}
 	if err := budget.acquireRPC(rpc.reserve); err != nil {
-		return rpcResult{}, rpc.failure(0, err)
+		return rpcResult{}, transportErr(rpc.method, "budget", false, err)
 	}
 	var status int
 	if trace := telemetry.From(ctx); trace != nil {

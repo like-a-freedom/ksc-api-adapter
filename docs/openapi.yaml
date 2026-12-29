@@ -2503,7 +2503,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: suspendTask
       summary: Suspend a task
@@ -2576,7 +2576,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: resumeTask
       summary: Resume a task
@@ -2649,7 +2649,7 @@ paths:
       - name: ref
         in: path
         required: true
-        schema: {type: string}
+        schema: {$ref: '#/components/schemas/TaskRef'}
     post:
       operationId: cancelTask
       summary: Cancel a running task

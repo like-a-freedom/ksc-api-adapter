@@ -150,7 +150,7 @@ func (e *TransportError) ResourceUnavailable() bool {
 		MethodFindGroups, MethodUpdateGroup, MethodRemoveGroup, MethodUpdateHost, MethodMoveHostsToGroup, MethodRemoveHosts,
 		MethodTagRuleGet, MethodHostMoveGetRule, MethodHostMoveUpdateRule, MethodScanGetDiapason,
 		MethodAdHostsGetOU, MethodAdHostsGetChildComputer, MethodGetHWInvObject,
-		MethodGetHostInvProducts, MethodGetHostInvPatches:
+		MethodGetHostInvProducts, MethodGetHostInvPatches, MethodTasksRun:
 		return e.HTTPStatus == http.StatusForbidden || (e.PxgError != nil && e.PxgError.Module == "KLSTD" &&
 			(e.PxgError.Code == 1184 || e.PxgError.Code == 1186))
 	default:
