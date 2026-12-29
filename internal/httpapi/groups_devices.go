@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
 )
@@ -153,22 +154,40 @@ func (h *Handler) serveUpdateHostsMultiple(w *responseWriter, r *http.Request, r
 }
 
 func (h *Handler) serveRemoveHost(w *responseWriter, r *http.Request, requestID string) {
-	raw, _ := pathRef("/v1/devices/{ref}/host", r.URL.Path)
-	ref, ok := h.client.VerifyDeviceRef(raw)
+	rawRef, ok := pathRef("/v1/devices/{ref}/host", r.URL.Path)
 	if !ok {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
 		return
 	}
-	_ = ref
+	desc, _ := adapter.LookupDescriptorByOpenAPIID("removeHost")
 	var body struct {
 		HostName string `json:"host_name"`
 	}
-	decode := func() bool { return h.decodeStrictBody(w, r, requestID, &body) }
-	h.serveWriteBody(w, r, requestID, "removeHost", decode, func(ctx context.Context) (any, int, error) {
-		if err := h.client.Groups().RemoveHost(ctx, body.HostName); err != nil {
-			return nil, 0, err
-		}
-		return map[string]any{"ok": true}, http.StatusOK, nil
+	if !h.decodeStrictBody(w, r, requestID, &body) {
+		return
+	}
+	executeWritePipeline(w, r, requestID, rawRef, WritePipelineConfig{
+		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
+		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
+		VerifyMAC: func(raw string) bool {
+			_, ok := h.client.VerifyDeviceRef(raw)
+			return ok
+		},
+		Resolve: func(ctx context.Context, raw string) (adapter.ETag, error) {
+			ref, ok := h.client.VerifyDeviceRef(raw)
+			if !ok {
+				return adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound}
+			}
+			return h.client.Devices().Fingerprint(ctx, ref)
+		},
+		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
+			ref, ok := h.client.VerifyDeviceRef(rawRef)
+			if !ok {
+				return nil, "", "", "", nil, 0, &adapter.Error{Code: adapter.ErrNotFound}
+			}
+			out, err := h.client.Groups().RemoveHost(ctx, ref, body.HostName)
+			return out, out.ETag, out.Outcome, out.Guarantee, out.Reconcile, http.StatusOK, err
+		},
 	})
 }
 

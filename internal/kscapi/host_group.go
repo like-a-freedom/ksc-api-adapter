@@ -116,7 +116,7 @@ func (c *Client) UpdateHostsMultiple(ctx context.Context, budget *Budget, params
 }
 
 func (c *Client) RemoveHost(ctx context.Context, budget *Budget, hostName string) error {
-	return c.CallAck(ctx, budget, MethodRemoveHost, map[string]any{"wstrHostName": hostName})
+	return c.CallAck(ctx, budget, MethodRemoveHost, map[string]any{"strHostName": hostName})
 }
 
 func (c *Client) FindHostsAsync(ctx context.Context, budget *Budget, params map[string]any) (string, error) {

@@ -5,6 +5,7 @@ import (
 	jsontext "encoding/json/jsontext"
 	kscapi "github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
 	telemetry "github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
+	"strings"
 )
 
 func (g *Groups) GroupIdSuper(ctx context.Context) (int, error) {
@@ -134,10 +135,47 @@ func (g *Groups) UpdateHostsMultiple(ctx context.Context, params map[string]any)
 	})
 }
 
-func (g *Groups) RemoveHost(ctx context.Context, hostName string) error {
-	return g.client.runExtOp(ctx, OpHostGroupRemoveHost, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
-		return g.client.native.RemoveHost(ctx, b, hostName)
-	})
+func (g *Groups) RemoveHost(ctx context.Context, ref DeviceRef, expectedHostName string) (out WriteOutcome[struct{}], resultErr error) {
+	if g == nil || g.client == nil {
+		return out, configError("group operations require a configured client", nil)
+	}
+	if ctx == nil {
+		return out, apiError(ErrInvalidRequest, "context is required", nil)
+	}
+	c := g.client
+	ctx, trace := telemetry.Operation(ctx)
+	defer trace.EndOperation()
+	refs := []string{ref.String()}
+	defer func() {
+		c.auditWrite(ctx, trace, OpHostGroupRemoveHost, refs, out.Outcome, out.Guarantee, resultErr)
+	}()
+	if ref.IsZero() || strings.TrimSpace(expectedHostName) == "" {
+		return out, apiError(ErrInvalidRequest, "device ref and host_name are required", nil)
+	}
+	if err := c.authorize(ctx, Intent{Operation: OpHostGroupRemoveHost, Impact: ImpactDestructive, TargetGeneration: c.generation, RequestedDevice: new(ref)}); err != nil {
+		return out, err
+	}
+	opCtx, finish, err := c.begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer finish()
+
+	row, err := c.resolveDevice(opCtx, c.budget(), trace.ID, ref, OpHostGroupRemoveHost, ImpactDestructive)
+	if err != nil {
+		return out, err
+	}
+	if expectedHostName != row.HostName {
+		return out, apiError(ErrConflict, "host_name does not match the referenced device", nil)
+	}
+	if err := c.native.RemoveHost(opCtx, c.budget(), row.HostName); err != nil {
+		if coreWriteUncertain(err) {
+			return uncertainCoreWrite[struct{}](OpHostGroupRemoveHost, "/v1/devices/"+ref.String()+"/host", err)
+		}
+		return out, upstreamError("could not remove device host", err)
+	}
+	out = WriteOutcome[struct{}]{Operation: OpHostGroupRemoveHost, Outcome: OutcomeSucceeded, Guarantee: GuaranteeAccepted}
+	return out, nil
 }
 
 func (g *Groups) FindHostsAsync(ctx context.Context, params map[string]any) (string, error) {
