@@ -151,3 +151,36 @@ func (d *Devices) Products(ctx context.Context, ref DeviceRef) (jsontext.Value, 
 	}
 	return readDeviceData(ctx, d.client, OpHostGroupGetHostProducts, ref, d.client.native.GetHostProductsParams)
 }
+
+// ProductVersion records a product build separately from its settings namespace.
+type ProductVersion = kscapi.ProductVersion
+
+type ProductVersionPage struct {
+	ListPage[ProductVersion]
+	ReadAt time.Time `json:"read_at"`
+}
+
+// ProductVersions selects version information from KSC-managed products.
+func (d *Devices) ProductVersions(ctx context.Context, ref DeviceRef, q PageRequest) (ProductVersionPage, error) {
+	if d == nil {
+		return ProductVersionPage{}, configError("device operations require a configured client", nil)
+	}
+	limit, err := q.size(d.client)
+	if err != nil {
+		return ProductVersionPage{}, err
+	}
+	raw, err := d.Products(ctx, ref)
+	if err != nil {
+		return ProductVersionPage{}, err
+	}
+	products, err := kscapi.DecodeProductVersions(raw)
+	if err != nil {
+		return ProductVersionPage{}, upstreamError("could not read product versions", err)
+	}
+	start := min(q.Offset, len(products))
+	items := products[start : start+min(limit, len(products)-start)]
+	return ProductVersionPage{
+		ListPage: listPage(items, q.Offset, kscapi.RecordWindow{Total: len(products)}),
+		ReadAt:   time.Now().UTC(),
+	}, nil
+}

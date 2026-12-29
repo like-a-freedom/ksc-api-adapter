@@ -21514,6 +21514,11 @@ paths:
     get:
       operationId: getHostProducts
       summary: getHostProducts
+      parameters:
+        - {name: view, in: query, schema: {type: string, enum: [versions]}}
+        - {name: limit, in: query, schema: {$ref: '#/components/schemas/QueryLimit'}}
+        - {name: offset, in: query, schema: {$ref: '#/components/schemas/QueryOffset'}}
+      description: Use view=versions for a paged summary without installation identifiers or paths. With no view the original product map is preserved.
       responses:
         '200':
           description: getHostProducts
@@ -21522,7 +21527,7 @@ paths:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {$ref: '#/components/schemas/HostProductResponse'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Failure'}
         '404': {$ref: '#/components/responses/Failure'}
@@ -22771,6 +22776,43 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    ProductVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total, read_at]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/ProductVersion'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+        read_at: {type: string, format: date-time}
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    ProductVersion:
+      type: object
+      additionalProperties: false
+      required: [product, schema_version]
+      properties:
+        product: {type: string}
+        schema_version: {type: string}
+        name: {type: string}
+        version: {type: string}
+        installed_at: {type: string, format: date-time}
+        upgraded_at: {type: string, format: date-time}
+    HostProductResponse:
+      oneOf:
+        - {$ref: '#/components/schemas/ProductVersionPage'}
+        - type: object
+          required: [items]
+          properties:
+            items: {type: object, additionalProperties: true}
     LicenseObservationPage:
       type: object
       additionalProperties: false

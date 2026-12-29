@@ -91,3 +91,9 @@ Start with `POST licenses/search` and `{}`. This reads [visible license records]
 Use [key properties](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00128.html) to separate capacity, hosts using the current key, hosts with a next key, the limit date and the nearest device expiration. A subscription may have a grace period or an unlimited end date. Preserve missing fields. Do not subtract current hosts from capacity to infer how many licenses are free for an operation.
 
 For a [specific functionality](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00582.html), read `GET licenses/limited-mode`, `GET licenses/total-count` and `GET licenses/free-count` with the same `functionality` query parameter. Use 1 for systems management (the default), 2 for mobile device management, 4 for PCLOUD via a KL license and 5 for PCLOUD via pay-per-use. The counts apply to that functionality. They cannot be attributed to an individual key. The separate `licenses/products` route describes third-party inventory license products.
+
+## Verify a managed product build
+
+Use `GET devices/{ref}/products?view=versions` for the Network Agent or another KSC-managed product. This projects only [product versions and dates](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00190.html) from the [installed products map](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00560_a3462eed9c19e7c832333a09301a044aa.html). Use `limit` and `offset` with that view. Omitting `view` preserves the full legacy response.
+
+The value under `version` is the reported build. A Network Agent 17.0.0.3992 can appear under schema version 1.0.0.0. A missing build remains unknown. The installation and last upgrade dates describe the product. The adapter's `read_at` is the observation time. A PC can report Network Agent while the separate software inventory is empty.

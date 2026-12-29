@@ -172,3 +172,44 @@ func TestOperationalReadsReplacedAgent(t *testing.T) {
 		}
 	}
 }
+
+const sampleKSCProducts = `{"1103":{"type":"params","value":{"1.0.0.0":{"type":"params","value":{"DisplayName":"Network Agent","ProdVersion":"17.0.0.3992","InstallTime":{"type":"datetime","value":"2026-01-03T11:00:00Z"},"InstallationId":"do-not-return","FilePath":"private"}}}},"App":{"2.0":{"DisplayName":"App"}}}`
+
+func productPeer(t *testing.T, products string) (*Handler, string) {
+	t.Helper()
+	h, _, _, dev := operationalPeer(t, "", func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
+		if !strings.HasSuffix(call.Method, "HostGroup.GetHostProducts") {
+			return false
+		}
+		writeHTTPResponse(t, w, `{"PxgRetVal":`+products+`}`)
+		return true
+	})
+	return h, dev + "/products"
+}
+func TestOperationalReadsProductVersions(t *testing.T) {
+	h, path := productPeer(t, sampleKSCProducts)
+	w := perform(h, "GET", path+"?view=versions", bearerCanary)
+	if w.Code != 200 {
+		t.Fatalf("product versions HTTP %d", w.Code)
+	}
+	raw := w.Body.String()
+	for _, s := range []string{`"product":"1103"`, `"version":"17.0.0.3992"`, `"schema_version":"1.0.0.0"`, `"installed_at":"2026-01-03T11:00:00Z"`, `"returned":2`, `"read_at"`, `"coverage":"complete"`} {
+		if !strings.Contains(raw, s) {
+			t.Errorf("missing %s", s)
+		}
+	}
+	for _, s := range []string{"private", "InstallationId", "do-not-return", `"version":"2.0"`} {
+		if strings.Contains(raw, s) {
+			t.Errorf("exposed or fabricated %q", s)
+		}
+	}
+	for _, query := range []string{"?view=unknown", "?view=versions&view=raw", "?view=versions&host_name=different"} {
+		if r := perform(h, "GET", path+query, bearerCanary); r.Code != 422 {
+			t.Errorf("invalid selector HTTP %d", r.Code)
+		}
+	}
+	h, path = productPeer(t, `{"1103":{"1.0":{"ProdVersion":45}}}`)
+	if r := perform(h, "GET", path+"?view=versions", bearerCanary); r.Code != 502 {
+		t.Error("wrong version type was silently accepted")
+	}
+}

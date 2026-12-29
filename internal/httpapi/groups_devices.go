@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
@@ -290,6 +291,10 @@ func (h *Handler) serveAddGroupHostsForSync(w *responseWriter, r *http.Request, 
 
 func (h *Handler) serveGetHostProductsParams(w *responseWriter, r *http.Request, requestID string) {
 	raw, _ := pathRef("/v1/devices/{ref}/products", r.URL.Path)
+	if query := r.URL.Query(); query.Has("view") || query.Has("limit") || query.Has("offset") {
+		h.serveProductVersions(w, r, requestID, raw)
+		return
+	}
 	hostID, ok := h.client.ResolveDeviceID(raw)
 	if !ok {
 		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
@@ -684,5 +689,48 @@ func (h *Handler) serveRestartNetworkScanning(w *responseWriter, r *http.Request
 			return nil, 0, err
 		}
 		return map[string]any{"ok": true}, http.StatusOK, nil
+	})
+}
+
+func (h *Handler) serveProductVersions(w *responseWriter, r *http.Request, requestID, raw string) {
+	ref, ok := h.client.VerifyDeviceRef(raw)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+		return
+	}
+	var input adapter.PageRequest
+	values := r.URL.Query()
+	for name, all := range values {
+		if len(all) != 1 || all[0] == "" {
+			ok = false
+			break
+		}
+		switch name {
+		case "view":
+			ok = all[0] == "versions"
+		case "limit", "offset":
+			v, e := strconv.ParseInt(all[0], 10, 32)
+			if e != nil {
+				ok = false
+				break
+			}
+			if name == "limit" {
+				input.Limit = new(int(v))
+			} else {
+				input.Offset = int(v)
+			}
+		default:
+			ok = false
+		}
+		if !ok {
+			break
+		}
+	}
+	if !ok || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		WriteProblem(w, 422, "invalid_query", "Expected view=versions and optional limit or offset", requestID, "", nil)
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) {
+		return h.client.Devices().ProductVersions(ctx, ref, input)
 	})
 }
