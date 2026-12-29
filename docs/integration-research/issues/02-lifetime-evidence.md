@@ -3,7 +3,7 @@
 Type: research
 Label: wayfinder:research
 Status: resolved
-Assignee: solovey
+Assignee: maintainer
 
 ## Question
 

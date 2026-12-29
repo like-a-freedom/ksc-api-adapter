@@ -3,7 +3,7 @@
 Type: grilling
 Label: wayfinder:grilling
 Status: resolved
-Assignee: solovey
+Assignee: maintainer
 Blocked by: 04
 
 ## Question

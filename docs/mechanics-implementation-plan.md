@@ -63,6 +63,6 @@
 
 ### Stage 6 — Final verification & two-axis code review
 
-- Run `gofmt -l .`, `go vet ./...`, `go test -race -count=1 ./...`, and `python3 -m unittest tests.unit.test_documentation -v`.
+- Run `gofmt -l .`, `go vet ./...`, `go test -race -count=1 ./...`, and `python3 -B -m unittest discover -s scripts -v`.
 - Run two-axis code review (Standards + Spec).
 - Fix any findings, re-verify, and commit.
