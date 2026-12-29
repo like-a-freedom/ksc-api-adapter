@@ -238,6 +238,24 @@ func DecodePackageParams(env Envelope) (map[string]jsontext.Value, error) {
 	return deliveryDecodeParamsMap(env.PxgRetVal)
 }
 
+func decodePackageCreationID(env Envelope) (int64, error) {
+	params, err := deliveryDecodeParamsMap(env.PxgRetVal)
+	if err != nil || params == nil {
+		return 0, ErrMalformedResponse
+	}
+
+	rawID, ok := params["KLPKG_NPI_PKGID"]
+	if !ok || rawID.Kind() != '0' {
+		return 0, ErrMalformedResponse
+	}
+
+	var packageID int64
+	if err := json.Unmarshal(rawID, &packageID); err != nil || packageID <= 0 || packageID > 1<<31-1 {
+		return 0, ErrMalformedResponse
+	}
+	return packageID, nil
+}
+
 func DecodeRemovePackage2Response(body []byte) (RemovePackage2Result, error) {
 	obj, err := deliveryDecodeRawObject(body)
 	if err != nil {

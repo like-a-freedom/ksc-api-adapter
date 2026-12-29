@@ -257,7 +257,7 @@ func (c *Client) RecordNewPackage(ctx context.Context, budget *Budget, pkgName, 
 	var out int64
 	err = c.CallEnvelope(ctx, budget, MethodPackagesRecordNewPackage, req, func(env Envelope) error {
 		var derr error
-		out, derr = DecodeInt64RetVal(env)
+		out, derr = decodePackageCreationID(env)
 		return derr
 	})
 	return out, err
@@ -271,7 +271,7 @@ func (c *Client) RecordNewPackage2(ctx context.Context, budget *Budget, pkgName,
 	var out int64
 	err = c.CallEnvelope(ctx, budget, MethodPackagesRecordNewPackage2, req, func(env Envelope) error {
 		var derr error
-		out, derr = DecodeInt64RetVal(env)
+		out, derr = decodePackageCreationID(env)
 		return derr
 	})
 	return out, err
@@ -299,7 +299,7 @@ func (c *Client) RecordNewPackage3(ctx context.Context, budget *Budget, fileID s
 	var out int64
 	err = c.CallEnvelope(ctx, budget, MethodPackagesRecordNewPackage3, req, func(env Envelope) error {
 		var derr error
-		out, derr = DecodeInt64RetVal(env)
+		out, derr = decodePackageCreationID(env)
 		return derr
 	})
 	return out, err
