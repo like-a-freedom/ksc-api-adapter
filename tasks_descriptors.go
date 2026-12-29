@@ -3,6 +3,7 @@ package kscapiadapter
 // Tasks, Policies, and Events/Incidents/Reports Operation IDs.
 const (
 	// Tasks
+	OpSearchTasks  Operation = "tasks.search"
 	OpGetTask      Operation = "tasks.get"
 	OpGetTaskStats Operation = "tasks.stats.get"
 	OpRunTask      Operation = "tasks.run"
@@ -45,6 +46,7 @@ const (
 func TasksEventsPolicyDescriptors() []OperationDescriptor {
 	raw := []OperationDescriptor{
 		// Tasks
+		readDesc(OpSearchTasks, "searchTasks", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
 		readDesc(OpGetTask, "getTask", "Tasks.GetTask"),
 		readDesc(OpGetTaskStats, "getTaskStats", "Tasks.GetTaskStatistics"),
 		withPrecondition(execDesc(OpRunTask, "runTask", DurationKSCTask, "Tasks.RunTask"), PreconditionFingerprint),

@@ -22450,6 +22450,38 @@ paths:
         '503': {$ref: '#/components/responses/Failure'}
         '504': {$ref: '#/components/responses/Failure'}
         default: {$ref: '#/components/responses/Failure'}
+  /v1/tasks/search:
+    post:
+      operationId: searchTasks
+      summary: Find group and server tasks on the current Administration Server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TaskSearch'}
+      description: Matches apply before paging. A missing failure count does not establish zero failures.
+      responses:
+        '200':
+          description: Find group and server tasks on the current Administration Server
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskItemPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '405': {$ref: '#/components/responses/WrongMethod'}
+        '422': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '502': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+        '413': {$ref: '#/components/responses/Failure'}
+        '415': {$ref: '#/components/responses/Failure'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     OperatorToken:
@@ -22523,6 +22555,65 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
   schemas:
+    TaskItemPage:
+      type: object
+      additionalProperties: false
+      required: [items, returned, coverage, has_more, total]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/TaskItem'}
+        returned: {type: integer, minimum: 0, maximum: 100}
+        total: {type: integer, minimum: 0, maximum: 2147483647}
+        next_offset: {type: integer, minimum: 1, maximum: 2147483647}
+        has_more: {type: boolean}
+        coverage: {type: string, enum: [complete, truncated]}
+        warnings: {type: array, items: {const: cleanup_failed}}
+
+      if: {properties: {has_more: {const: true}}}
+      then: {required: [next_offset], properties: {coverage: {const: truncated}}}
+      else: {not: {required: [next_offset]}, properties: {coverage: {const: complete}}}
+    LiteralSearchText:
+      type: string
+      maxLength: 256
+      pattern: '^[^?*\[\]\x00-\x1f\x7f-\x9f]*$'
+      description: Empty or literal text containing at least one non-space character.
+    QueryLimit:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 50
+      description: A lower configured max_rows takes precedence.
+    QueryOffset: {type: integer, minimum: 0, maximum: 2147483647, default: 0}
+    TaskSearch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/LiteralSearchText', description: Literal part of a task display name.}
+        group: {$ref: '#/components/schemas/GroupAnyRef'}
+        kind: {$ref: '#/components/schemas/LiteralSearchText', description: Exact task type.}
+        product: {$ref: '#/components/schemas/LiteralSearchText', description: Exact product code.}
+        limit: {$ref: '#/components/schemas/QueryLimit'}
+        offset: {$ref: '#/components/schemas/QueryOffset'}
+      examples:
+        - {name: Deploy, limit: 10}
+    TaskItem:
+      type: object
+      additionalProperties: false
+      required: [ref, assignment]
+      properties:
+        ref: {type: string, minLength: 1}
+        number: {type: integer}
+        name: {type: string}
+        kind: {type: string}
+        product: {type: string}
+        version: {type: string}
+        group_ref: {$ref: '#/components/schemas/GroupAnyRef'}
+        group_name: {type: string}
+        assignment: {type: string, enum: [group, selection, secondary_servers, server, devices, unknown]}
+        include_secondary: {type: boolean}
+        failed: {type: integer, minimum: 0}
     DeviceFilter:
       type: object
       additionalProperties: false

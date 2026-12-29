@@ -12,8 +12,8 @@
   "effective_excluded_methods": 129,
   "effective_internal_methods": 69,
   "summary_by_mapping_status": {
-    "descriptor": 687,
-    "internal_helper": 83,
+    "descriptor": 691,
+    "internal_helper": 79,
     "excluded": 129,
     "gap": 0
   },
@@ -266,9 +266,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00634.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
-      "kscapi_present": false,
-      "domain": "mechanics"
+      "mapping_status": "descriptor",
+      "kscapi_present": true,
+      "domain": "mechanics",
+      "descriptor_ids": [
+        "tasks.search"
+      ]
     },
     {
       "class": "SrvView",
@@ -278,9 +281,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00634.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
-      "kscapi_present": false,
-      "domain": "mechanics"
+      "mapping_status": "descriptor",
+      "kscapi_present": true,
+      "domain": "mechanics",
+      "descriptor_ids": [
+        "tasks.search"
+      ]
     },
     {
       "class": "SrvView",
@@ -290,9 +296,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00634.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
-      "kscapi_present": false,
-      "domain": "mechanics"
+      "mapping_status": "descriptor",
+      "kscapi_present": true,
+      "domain": "mechanics",
+      "descriptor_ids": [
+        "tasks.search"
+      ]
     },
     {
       "class": "SrvView",
@@ -302,9 +311,12 @@
       "disposition": "internal",
       "doc_url": "https://support.kaspersky.com/help/KSC/17/KSCAPI/a00634.html",
       "effective_disposition": "internal",
-      "mapping_status": "internal_helper",
-      "kscapi_present": false,
-      "domain": "mechanics"
+      "mapping_status": "descriptor",
+      "kscapi_present": true,
+      "domain": "mechanics",
+      "descriptor_ids": [
+        "tasks.search"
+      ]
     },
     {
       "class": "SrvView",

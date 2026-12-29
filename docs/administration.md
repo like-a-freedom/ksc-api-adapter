@@ -20,3 +20,19 @@ A list can omit a reference if KSC supplied no usable identifier. Use the comple
 Use `GET server/cert-pool/metadata?nFunction=4` for the issuer and UTC validity period. An observed certificate describes one pool function. The dates do not establish trust or identify the certificate a remote peer currently serves. If KSC returns no certificate, the state is `unknown`. Malformed public material results in a sanitized upstream error.
 
 The [KSC pool functions](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00487.html) cover iOS MDM profile signing (1), standalone package signing (2), WAT JWS encryption (3), WAT JWS signing (4) and SMTP authorization (5). Optional `nVServerId` selects the current server (-1 by default), the primary (0), or a permitted virtual server. The same numeric query parameters work on `get_certificate_info` and `details/get_certificate_info_details` under `server/cert-pool/`. Do not send a request body with query parameters.
+
+## Find a task
+
+`POST tasks/search` accepts `{}` or a subset of the following fields.
+
+```json
+{"name":"Deploy","product":"1093","kind":"Remote Installation","limit":20,"offset":0}
+```
+
+Name matches a literal substring. Product and kind match exact values. Optional `group` takes one current group reference and limits results to tasks assigned directly to that group. The [group task view](https://support.kaspersky.com/help/KSC/17/KSCAPI/a00341.html) distinguishes group, selection, device list, secondary server and local server assignments. A name can match more than one assignment. Use `ref` to open a task or read its statistics. The task number helps an administrator locate the same task in a console. An absent counter means KSC omitted it.
+
+The task reference binds the group task ID (`strGroupTaskId`). On KSC Linux 17.0.0.3992 the `strTask` column in this view represents a different identifier. Substituting it made `Tasks.GetTask` fail. Keep the reference opaque and separate from any invocation or event ID.
+
+### Pages of records
+
+Use `next_offset` with the same filters. An omitted `limit` defaults to 50 or the configured maximum, whichever is smaller. One response includes at most 100 records. Each request reads the current visible collection. `total` describes that collection at read time. Changes between reads can shift records. The adapter releases each iterator before responding. If cleanup could not be confirmed, `warnings` includes `cleanup_failed`. A malformed range fails the read.

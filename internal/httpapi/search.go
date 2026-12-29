@@ -22,21 +22,20 @@ type searchRequest struct {
 	Limit     *int                   `json:"limit"`
 }
 
-func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestID string) {
+func (h *Handler) decodeQuery(w *responseWriter, r *http.Request, requestID string, input any) bool {
 	if err := checkJSONContentType(r.Header); err != nil {
 		WriteProblem(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Expected an unencoded application/json body", requestID, "", nil)
-		return
+		return false
 	}
 	// Bound concurrent body buffering and decoding as well as native work.
-	var input searchRequest
-	if err := h.decodeSearch(r.Context(), w.ResponseWriter, r, &input); err != nil {
+	if err := h.decodeSearch(r.Context(), w.ResponseWriter, r, input); err != nil {
 		if ctxErr := r.Context().Err(); ctxErr != nil {
 			h.writeOperationError(w, requestID, ctxErr)
-			return
+			return false
 		}
 		if errors.Is(err, strictjson.ErrBodyTooLarge) {
 			WriteProblem(w, http.StatusRequestEntityTooLarge, "body_too_large", "Request body exceeds the configured limit", requestID, "", nil)
-			return
+			return false
 		}
 		var validationErr *strictjson.ValidationError
 		path := ""
@@ -46,6 +45,14 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 			code = validationErr.Code
 		}
 		WriteProblem(w, http.StatusUnprocessableEntity, code, "Request body is invalid", requestID, path, nil)
+		return false
+	}
+	return true
+}
+
+func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestID string) {
+	var input searchRequest
+	if !h.decodeQuery(w, r, requestID, &input) {
 		return
 	}
 	if input.Limit != nil && *input.Limit == 0 {
@@ -74,7 +81,7 @@ func (h *Handler) serveDeviceSearch(w *responseWriter, r *http.Request, requestI
 // Canceling a request context does not unblock a server-side body read.
 // Interrupt only on cancellation so an earlier server read deadline still
 // applies. Join the callback before giving the writer back to net/http.
-func (h *Handler) decodeSearch(ctx context.Context, w http.ResponseWriter, r *http.Request, input *searchRequest) error {
+func (h *Handler) decodeSearch(ctx context.Context, w http.ResponseWriter, r *http.Request, input any) error {
 	done := make(chan struct{})
 	var interruptErr error
 	stop := context.AfterFunc(ctx, func() {

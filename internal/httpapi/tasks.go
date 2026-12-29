@@ -9,6 +9,14 @@ import (
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
 )
 
+func (h *Handler) serveTaskSearch(w *responseWriter, r *http.Request, requestID string) {
+	var input adapter.TaskSearch
+	if !h.decodeQuery(w, r, requestID, &input) {
+		return
+	}
+	h.servePage(w, r, requestID, func(ctx context.Context) (any, error) { return h.client.Tasks().Search(ctx, input) })
+}
+
 func (h *Handler) serveTaskGet(w *responseWriter, r *http.Request, requestID string) {
 	h.serveReadByStrRefETag(w, r, requestID, "/v1/tasks/{ref}", adapter.RefKindTask, func(ctx context.Context, id string) (any, error) {
 		return h.client.Tasks().Get(ctx, id)
@@ -277,6 +285,7 @@ func (h *Handler) serveTaskImportCommit(w *responseWriter, r *http.Request, requ
 func tasksRoutes() []route {
 	return []route{
 		// Tasks
+		{method: http.MethodPost, path: "/v1/tasks/search", operationID: "searchTasks", serve: (*Handler).serveTaskSearch},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}", operationID: "getTask", serve: (*Handler).serveTaskGet},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/stats", operationID: "getTaskStats", serve: (*Handler).serveTaskStats},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/group", operationID: "getTaskGroup", serve: (*Handler).serveTaskGroup},

@@ -42,6 +42,10 @@ func baseMethodPolicies() map[string]methodPolicy {
 		MethodGetHostInfo:       {},
 
 		// Replay-unsafe accessor creation and mutations.
+		MethodViewOpen:         {replayUnsafe: true, rawDecode: true},
+		MethodViewCount:        {replayUnsafe: true},
+		MethodViewRange:        {replayUnsafe: true, rawDecode: true},
+		MethodViewClose:        {replayUnsafe: true, ackOnly: true},
 		MethodFindHosts:        {replayUnsafe: true},
 		MethodFindGroups:       {replayUnsafe: true},
 		MethodAddGroup:         {replayUnsafe: true},

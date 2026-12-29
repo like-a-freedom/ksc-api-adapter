@@ -143,7 +143,7 @@ for case in suite["Examples"]:
                       "discovery and search literal constraints differ")
     if status == 200 and path == "/v1/devices/{ref}":
         check(body["ref"].startswith("dev_1_"), "detail reference")
-    elif status == 200 and path in {"/v1/devices/fields", "/v1/groups/roots", "/v1/devices/search"}:
+    elif status == 200 and path in {"/v1/devices/fields", "/v1/groups/roots", "/v1/devices/search", "/v1/tasks/search"}:
         check(body["returned"] == len(body["items"]), "incorrect returned count")
     elif status < 400:
         check(body["operation"] and body["outcome"] and body["guarantee"], "incomplete write result")

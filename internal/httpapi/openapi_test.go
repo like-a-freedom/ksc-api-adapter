@@ -54,6 +54,16 @@ func TestOpenAPIContract(t *testing.T) {
 		})
 	}
 	t.Run("group writes", func(t *testing.T) { exerciseGroupCRUD(t, record) })
+	t.Run("task list", func(t *testing.T) {
+		h, _, _ := taskListTestPeer(t, sampleTaskRow, 2, nil)
+		const path = "/v1/tasks/search"
+		const input = `{"name":"Deploy","limit":1}`
+		w := workflowRequest(h, http.MethodPost, path, input)
+		if w.Code != 200 {
+			t.Fatalf("task list HTTP %d", w.Code)
+		}
+		record(http.MethodPost, path, w, input)
+	})
 	t.Run("task run", func(t *testing.T) { exerciseTaskAndPolicyChecks(t, record) })
 	add := func(t *testing.T, path string, want int, resp *httptest.ResponseRecorder, request string) {
 		t.Helper()
