@@ -51,3 +51,49 @@ func TestResourceRefRoundTripAndKindIsolation(t *testing.T) {
 		t.Fatal("ref signed under different generation must not verify")
 	}
 }
+
+func TestEncodeResourceRefRejectsOversizedTokenAndRoundTripsMaximum(t *testing.T) {
+	key, err := NewReferenceKey([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{key: key, generation: "ref-limit-generation"}
+
+	maxIDLength := 0
+	for n := 1; n <= maxReferenceLength; n++ {
+		encoded, err := encodeRef(key, string(RefKindSoftware), c.generation, []string{strings.Repeat("x", n)})
+		if err != nil {
+			t.Fatalf("encode boundary selector length %d: %v", n, err)
+		}
+		if len(encoded) <= maxReferenceLength {
+			maxIDLength = n
+		}
+	}
+	if maxIDLength == 0 {
+		t.Fatal("no software identifier fits the reference limit")
+	}
+
+	maxRef, err := c.EncodeResourceRef(RefKindSoftware, strings.Repeat("x", maxIDLength))
+	if err != nil || len(maxRef.String()) > maxReferenceLength {
+		t.Fatalf("maximum fitting software ref length=%d err=%v", len(maxRef.String()), err)
+	}
+	parsed, err := ParseResourceRef(maxRef.String())
+	if err != nil || parsed != maxRef {
+		t.Fatalf("ParseResourceRef(maximum) = %q, %v", parsed.String(), err)
+	}
+	if id, ok := c.VerifyResourceRef(parsed.String(), RefKindSoftware); !ok || id != strings.Repeat("x", maxIDLength) {
+		t.Fatalf("VerifyResourceRef(maximum) = id length %d, valid %t", len(id), ok)
+	}
+
+	tooLong := strings.Repeat("x", maxIDLength+1)
+	encodedTooLong, err := encodeRef(key, string(RefKindSoftware), c.generation, []string{tooLong})
+	if err != nil || len(encodedTooLong) <= maxReferenceLength {
+		t.Fatalf("test boundary did not exceed limit: encoded length=%d err=%v", len(encodedTooLong), err)
+	}
+	if ref, err := c.EncodeResourceRef(RefKindSoftware, tooLong); err == nil {
+		t.Fatalf("oversized software ref was issued with length %d", len(ref.String()))
+	}
+	if _, err := c.EncodeResourceRef(RefKindSoftware, strings.Repeat("x", 800)); err == nil {
+		t.Fatal("800-character software ID produced an unusable reference")
+	}
+}

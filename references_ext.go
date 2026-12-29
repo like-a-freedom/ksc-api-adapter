@@ -117,6 +117,9 @@ func encodeResourceRef(key ReferenceKey, generation string, kind RefKind, id str
 	if err != nil {
 		return ResourceRef{}, err
 	}
+	if len(value) > maxReferenceLength {
+		return ResourceRef{}, invalidReference()
+	}
 	return ResourceRef{kind: kind, text: value}, nil
 }
 
