@@ -3,6 +3,8 @@ package kscapiadapter
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
 	"github.com/like-a-freedom/ksc-api-adapter/internal/telemetry"
@@ -239,6 +241,12 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 		case OperatingSystem:
 			device.OS = row.OS
 			missing = device.OS == nil
+		case OSVersion:
+			device.OSVersion = projectOSVersion(row)
+			missing = device.OSVersion == nil
+		case InfoUpdatedAt:
+			device.InfoUpdatedAt = row.InfoUpdatedAt
+			missing = device.InfoUpdatedAt == nil
 		case IPv4:
 			device.IPv4 = row.IPv4
 			missing = device.IPv4 == nil
@@ -273,7 +281,7 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 		}
 		if missing {
 			reason := IssueUnknown
-			if null || row.Null[field.column().attr] {
+			if null || projectionHasNull(row, field) {
 				reason = IssueNull
 			}
 			device.Issues = append(device.Issues, FieldIssue{Field: field, Reason: reason})
@@ -286,6 +294,65 @@ func projectDevice(key ReferenceKey, generation string, row kscapi.HostRow, fiel
 	}
 	device.Ref = &ref
 	return device
+}
+
+func projectionHasNull(row kscapi.HostRow, field DeviceField) bool {
+	if field == OSVersion {
+		if row.OS == nil {
+			return row.Null[kscapi.AttrOperatingSystem]
+		}
+		if !strings.EqualFold(*row.OS, "Linux") && !strings.Contains(strings.ToLower(*row.OS), "windows") {
+			return false
+		}
+		for _, attr := range []string{kscapi.AttrPlatformType, kscapi.AttrOSVersionMajor, kscapi.AttrOSVersionMinor} {
+			if row.Null[attr] {
+				return true
+			}
+		}
+		return false
+	}
+	column := field.column()
+	if row.Null[column.attr] {
+		return true
+	}
+	for _, attr := range column.extraAttrs {
+		if row.Null[attr] {
+			return true
+		}
+	}
+	return false
+}
+
+func projectOSVersion(row kscapi.HostRow) *string {
+	if row.OS == nil || row.PlatformType == nil || row.OSVersionMajor == nil || row.OSVersionMinor == nil {
+		return nil
+	}
+	major, minor := *row.OSVersionMajor, *row.OSVersionMinor
+	if major < 0 || minor < 0 {
+		return nil
+	}
+	switch {
+	case strings.EqualFold(*row.OS, "Linux"):
+		if *row.PlatformType != kscapi.PlatformTypeLinux || major > 65535 || minor > 65535 {
+			return nil
+		}
+		parts := []int{major / 256, major % 256, minor / 256, minor % 256}
+		return new("Linux kernel " + strconv.Itoa(parts[0]) + "." + strconv.Itoa(parts[1]) + "." + strconv.Itoa(parts[2]) + "." + strconv.Itoa(parts[3]))
+	case strings.Contains(strings.ToLower(*row.OS), "windows"):
+		if *row.PlatformType == kscapi.PlatformTypeLinux {
+			return nil
+		}
+		version := strconv.Itoa(major) + "." + strconv.Itoa(minor)
+		if row.OSBuildNumber != nil {
+			if *row.OSBuildNumber < 0 {
+				return nil
+			}
+			version += "." + strconv.Itoa(*row.OSBuildNumber)
+		}
+		return &version
+	default:
+		return nil
+	}
 }
 
 func projectArchitecture(id *int) *string {

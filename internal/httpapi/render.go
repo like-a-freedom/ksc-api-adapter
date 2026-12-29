@@ -47,6 +47,8 @@ type deviceItem struct {
 	AgentVersion         *string                   `json:"agent_version,omitempty"`
 	LastAgentConnection  *time.Time                `json:"last_agent_connection,omitempty"`
 	OS                   *string                   `json:"os,omitempty"`
+	OSVersion            *string                   `json:"os_version,omitempty"`
+	InfoUpdatedAt        *time.Time                `json:"info_updated_at,omitempty"`
 	Architecture         *string                   `json:"architecture,omitempty"`
 	IPv4                 *string                   `json:"ipv4,omitempty"`
 	CreatedAt            *time.Time                `json:"created_at,omitempty"`
@@ -147,7 +149,7 @@ func renderDevice(item adapter.Device) deviceItem {
 		ref = &value
 	}
 	device := deviceItem{RecordRef: item.RecordRef,
-		Connection: item.Connection, Unassigned: item.Unassigned, ManagedByOtherServer: item.ManagedByOtherServer, AgentVersion: item.AgentVersion, LastAgentConnection: item.LastAgentConnection, OS: item.OS, Architecture: item.Architecture, IPv4: item.IPv4, CreatedAt: item.CreatedAt,
+		Connection: item.Connection, Unassigned: item.Unassigned, ManagedByOtherServer: item.ManagedByOtherServer, AgentVersion: item.AgentVersion, LastAgentConnection: item.LastAgentConnection, OS: item.OS, OSVersion: item.OSVersion, InfoUpdatedAt: item.InfoUpdatedAt, Architecture: item.Architecture, IPv4: item.IPv4, CreatedAt: item.CreatedAt,
 		Group: item.Group,
 		ETag:  item.ETag,
 		Ref:   ref, Unresolved: item.Unresolved, Origin: item.Origin,

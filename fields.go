@@ -15,23 +15,26 @@ import (
 type deviceColumn struct {
 	id             DeviceField
 	attr, kind, op string
+	extraAttrs     []string
 }
 
 var deviceColumns = [...]deviceColumn{
-	{DisplayName, kscapi.AttrDisplayName, "string", "eq"},
-	{FQDN, kscapi.AttrFQDN, "string", "eq"},
-	{Status, kscapi.AttrStatusID, "status", "eq"},
-	{LastSeen, kscapi.AttrLastVisible, "date-time", "lt"},
-	{DeviceGroupField, kscapi.AttrGroupID, "group", ""},
-	{Connection, kscapi.AttrHostFlags, "connection", ""},
-	{Unassigned, kscapi.AttrFromUnassigned, "boolean", ""},
-	{ManagedByOtherServer, kscapi.AttrManagedElsewhere, "boolean", ""},
-	{AgentVersion, kscapi.AttrAgentVersion, "string", "eq"},
-	{LastAgentConnection, kscapi.AttrAgentConnected, "date-time", ""},
-	{OperatingSystem, kscapi.AttrOperatingSystem, "string", "eq"},
-	{Architecture, kscapi.AttrArchitecture, "string", ""},
-	{IPv4, kscapi.AttrHostIP, "ipv4", "eq"},
-	{CreatedAt, kscapi.AttrHostCreated, "date-time", ""},
+	{id: DisplayName, attr: kscapi.AttrDisplayName, kind: "string", op: "eq"},
+	{id: FQDN, attr: kscapi.AttrFQDN, kind: "string", op: "eq"},
+	{id: Status, attr: kscapi.AttrStatusID, kind: "status", op: "eq"},
+	{id: LastSeen, attr: kscapi.AttrLastVisible, kind: "date-time", op: "lt"},
+	{id: DeviceGroupField, attr: kscapi.AttrGroupID, kind: "group"},
+	{id: Connection, attr: kscapi.AttrHostFlags, kind: "connection"},
+	{id: Unassigned, attr: kscapi.AttrFromUnassigned, kind: "boolean"},
+	{id: ManagedByOtherServer, attr: kscapi.AttrManagedElsewhere, kind: "boolean"},
+	{id: AgentVersion, attr: kscapi.AttrAgentVersion, kind: "string", op: "eq"},
+	{id: LastAgentConnection, attr: kscapi.AttrAgentConnected, kind: "date-time"},
+	{id: OperatingSystem, attr: kscapi.AttrOperatingSystem, kind: "string", op: "eq"},
+	{id: OSVersion, attr: kscapi.AttrOSVersionMajor, kind: "string", extraAttrs: []string{kscapi.AttrOperatingSystem, kscapi.AttrPlatformType, kscapi.AttrOSVersionMinor, kscapi.AttrOSBuildNumber}},
+	{id: InfoUpdatedAt, attr: kscapi.AttrInfoUpdatedAt, kind: "date-time"},
+	{id: Architecture, attr: kscapi.AttrArchitecture, kind: "string"},
+	{id: IPv4, attr: kscapi.AttrHostIP, kind: "ipv4", op: "eq"},
+	{id: CreatedAt, attr: kscapi.AttrHostCreated, kind: "date-time"},
 }
 
 func deviceFields() []DeviceField {
@@ -75,7 +78,11 @@ func validateProjection(fields []DeviceField) ([]string, error) {
 		if column.attr == "" {
 			return nil, &Error{Code: ErrUnsupportedField, Message: "field is not supported", Path: "fields"}
 		}
-		attrs = append(attrs, column.attr)
+		for _, attr := range append([]string{column.attr}, column.extraAttrs...) {
+			if !slices.Contains(attrs, attr) {
+				attrs = append(attrs, attr)
+			}
+		}
 	}
 	return attrs, nil
 }

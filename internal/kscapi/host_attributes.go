@@ -18,10 +18,18 @@ const (
 	AttrAgentVersion     = "KLHST_WKS_NAG_VERSION"
 	AttrAgentConnected   = "KLHST_WKS_LAST_NAGENT_CONNECTED"
 	AttrOperatingSystem  = "KLHST_WKS_OS_NAME"
+	AttrPlatformType     = "KLHST_WKS_PTYPE"
+	AttrOSVersionMajor   = "KLHST_WKS_OS_VER_MAJOR"
+	AttrOSVersionMinor   = "KLHST_WKS_OS_VER_MINOR"
+	AttrOSBuildNumber    = "KLHST_WKS_OS_BUILD_NUMBER"
+	AttrInfoUpdatedAt    = "KLHST_WKS_LAST_INFOUDATE"
 	AttrArchitecture     = "KLHST_WKS_CPU_ARCH"
 	AttrHostIP           = "KLHST_WKS_IP"
 	AttrHostCreated      = "KLHST_WKS_CREATED"
 )
+
+// PlatformTypeLinux is the observed KSC platform enum value for Linux.
+const PlatformTypeLinux = 6
 
 type HostAttributes struct {
 	Flags            *int
@@ -30,6 +38,11 @@ type HostAttributes struct {
 	AgentVersion     *string
 	AgentConnected   *time.Time
 	OS               *string
+	PlatformType     *int
+	OSVersionMajor   *int
+	OSVersionMinor   *int
+	OSBuildNumber    *int
+	InfoUpdatedAt    *time.Time
 	Architecture     *int
 	IPv4             *string
 	Created          *time.Time
@@ -38,7 +51,7 @@ type HostAttributes struct {
 
 func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 	var err error
-	for _, field := range []string{AttrHostFlags, AttrFromUnassigned, AttrManagedElsewhere, AttrAgentVersion, AttrAgentConnected, AttrOperatingSystem, AttrArchitecture, AttrHostIP, AttrHostCreated} {
+	for _, field := range []string{AttrHostFlags, AttrFromUnassigned, AttrManagedElsewhere, AttrAgentVersion, AttrAgentConnected, AttrOperatingSystem, AttrPlatformType, AttrOSVersionMajor, AttrOSVersionMinor, AttrOSBuildNumber, AttrInfoUpdatedAt, AttrArchitecture, AttrHostIP, AttrHostCreated} {
 		raw := params[field]
 		if len(raw) == 0 {
 			continue
@@ -55,6 +68,16 @@ func (r *HostAttributes) decode(params map[string]jsontext.Value) error {
 			r.Flags, err = optionalInt(raw)
 		case AttrArchitecture:
 			r.Architecture, err = optionalInt(raw)
+		case AttrPlatformType:
+			r.PlatformType, err = optionalInt(raw)
+		case AttrOSVersionMajor:
+			r.OSVersionMajor, err = optionalInt(raw)
+		case AttrOSVersionMinor:
+			r.OSVersionMinor, err = optionalInt(raw)
+		case AttrOSBuildNumber:
+			r.OSBuildNumber, err = optionalInt(raw)
+		case AttrInfoUpdatedAt:
+			r.InfoUpdatedAt, _, err = optionalDateTime(raw)
 		case AttrFromUnassigned:
 			r.FromUnassigned, err = optionalBool(raw)
 		case AttrManagedElsewhere:

@@ -90,6 +90,8 @@ const (
 	AgentVersion         DeviceField = "agent_version"
 	LastAgentConnection  DeviceField = "last_agent_connection"
 	OperatingSystem      DeviceField = "os"
+	OSVersion            DeviceField = "os_version"
+	InfoUpdatedAt        DeviceField = "info_updated_at"
 	Architecture         DeviceField = "architecture"
 	IPv4                 DeviceField = "ipv4"
 	CreatedAt            DeviceField = "created_at"
@@ -121,6 +123,8 @@ type Device struct {
 	AgentVersion         *string
 	LastAgentConnection  *time.Time
 	OS                   *string
+	OSVersion            *string
+	InfoUpdatedAt        *time.Time
 	Architecture         *string
 	IPv4                 *string
 	CreatedAt            *time.Time

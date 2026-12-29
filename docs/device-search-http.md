@@ -58,7 +58,8 @@ The extra fields follow the [KSC 17 host attributes](https://support.kaspersky.c
 | `connection` | KSC visibility, Network Agent installation and activity flags. Visibility alone cannot establish that an operation will succeed. |
 | `unassigned`, `managed_by_other_server` | Placement in the unassigned tree and evidence of another manager. Check the agent separately. |
 | `agent_version`, `last_agent_connection` | Agent build and last connection to KSC. An empty build carries no version information. The connection timestamp does not prove synchronization. |
-| `os`, `architecture`, `ipv4` | OS label, reported CPU architecture and recorded IPv4. Hardware and addresses can change. |
+| `os`, `os_version`, `architecture`, `ipv4` | OS label, KSC-reported version, CPU architecture and recorded IPv4. On Linux, `os_version` is `Linux kernel a.b.c.d`, decoded from KSC's packed major/minor values. It describes the kernel, not a distribution or its release; the adapter does not infer a distribution from the kernel string. For Windows, it is the KSC major.minor version with the build appended only when KSC supplies it. A zero is retained only when encoded by KSC; missing values are not defaulted. Unsupported or incomplete version data remains unknown. Hardware and addresses can change. |
+| `info_updated_at` | KSC's last update time for the host record. It is not last visibility, Network Agent connection, synchronization, product inventory or policy freshness. |
 | `created_at` | Creation time of this KSC record. Group membership may date from a different event. |
 
 ## Child navigation
