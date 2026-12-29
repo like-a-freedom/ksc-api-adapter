@@ -49,16 +49,16 @@ const (
 func TasksEventsPolicyDescriptors() []OperationDescriptor {
 	raw := []OperationDescriptor{
 		// Tasks
-		readDesc(OpTaskResults, "listTaskResults", "Tasks.ResetHostIteratorForTaskStatus", "Tasks.GetHostStatusRecordsCount", "Tasks.GetHostStatusRecordRange", "Tasks.ReleaseHostStatusIterator"),
-		readDesc(OpTaskEvents, "listTaskEvents", "Tasks.GetTaskHistory", "EventProcessing.GetRecordCount", "EventProcessing.GetRecordRange", "EventProcessing.ReleaseIterator"),
+		readDesc(OpTaskResults, "listTaskResults", "Tasks.ResetHostIteratorForTaskStatusEx", "Tasks.GetTaskGroup", "Tasks.GetHostStatusRecordsCount", "Tasks.GetHostStatusRecordRange", "Tasks.ReleaseHostStatusIterator"),
+		readDesc(OpTaskEvents, "listTaskEvents", "Tasks.GetTaskHistory", "Tasks.GetTaskGroup", "EventProcessing.GetRecordCount", "EventProcessing.GetRecordRange", "EventProcessing.ReleaseIterator"),
 		readDesc(OpDeviceTaskEvents, "listDeviceTaskEvents", "EventProcessingFactory.CreateEventProcessing2", "HostGroup.GetHostInfo", "EventProcessing.GetRecordCount", "EventProcessing.GetRecordRange", "EventProcessing.ReleaseIterator"),
 		readDesc(OpSearchTasks, "searchTasks", "SrvView.ResetIterator", "SrvView.GetRecordCount", "SrvView.GetRecordRange", "SrvView.ReleaseIterator"),
-		readDesc(OpGetTask, "getTask", "Tasks.GetTask"),
-		readDesc(OpGetTaskStats, "getTaskStats", "Tasks.GetTaskStatistics"),
+		readDesc(OpGetTask, "getTask", "Tasks.GetTask", "Tasks.GetTaskGroup"),
+		readDesc(OpGetTaskStats, "getTaskStats", "Tasks.GetTaskStatistics", "Tasks.GetTaskGroup"),
 		withPrecondition(execDesc(OpRunTask, "runTask", DurationKSCTask, "Tasks.RunTask"), PreconditionFingerprint),
-		withPrecondition(execDesc(OpSuspendTask, "suspendTask", DurationBounded, "Tasks.SuspendTask"), PreconditionFingerprint),
-		withPrecondition(execDesc(OpResumeTask, "resumeTask", DurationBounded, "Tasks.ResumeTask"), PreconditionFingerprint),
-		withPrecondition(execDesc(OpCancelTask, "cancelTask", DurationBounded, "Tasks.CancelTask"), PreconditionFingerprint),
+		withPrecondition(execDesc(OpSuspendTask, "suspendTask", DurationBounded, "Tasks.SuspendTask", "Tasks.GetTaskGroup"), PreconditionFingerprint),
+		withPrecondition(execDesc(OpResumeTask, "resumeTask", DurationBounded, "Tasks.ResumeTask", "Tasks.GetTaskGroup"), PreconditionFingerprint),
+		withPrecondition(execDesc(OpCancelTask, "cancelTask", DurationBounded, "Tasks.CancelTask", "Tasks.GetTaskGroup"), PreconditionFingerprint),
 		withPrecondition(deleteDesc(OpDeleteTask, "deleteTask", EvidenceDocumented, "Tasks.DeleteTask"), PreconditionFingerprint),
 		readDesc(OpGetTaskGroup, "getTaskGroup", "Tasks.GetTaskGroup"),
 		readDesc(OpExportTask, "exportTask", "GroupTaskControlApi.ExportTask"),
@@ -98,29 +98,32 @@ func TasksEventsPolicyDescriptors() []OperationDescriptor {
 
 // Tasks canonical dotted Operation IDs.
 const (
-	OpRequestTaskStatistics   Operation = "tasks.statistics.request"
-	OpGetTaskByRevision       Operation = "tasks.revision.get"
-	OpRestoreTaskFromRevision Operation = "tasks.revision.restore"
-	OpImportTask              Operation = "tasks.import"
-	OpCommitImportedTask      Operation = "tasks.import.commit"
-	OpGetHostTaskData         Operation = "host_tasks.data.get"
-	OpCreateHostTask          Operation = "host_tasks.create"
-	OpUpdateHostTask          Operation = "host_tasks.update"
-	OpDeleteHostTask          Operation = "host_tasks.delete"
-	OpSetHostTaskStartEvent   Operation = "host_tasks.start_event.set"
-	OpGetHostTaskStartEvent   Operation = "host_tasks.start_event.get"
-	OpGetTaskStats2           Operation = "tasks.stats2.get"
-	OpGetTaskHistory          Operation = "tasks.history.get"
-	OpGetTaskData             Operation = "tasks.data.get"
-	OpCreateTask              Operation = "tasks.create"
-	OpUpdateTask              Operation = "tasks.update"
-	OpAddHostToTask           Operation = "tasks.hosts.add"
-	OpSetTaskStartEvent       Operation = "tasks.start_event.set"
-	OpGetTaskStartEvent       Operation = "tasks.start_event.get"
-	OpListDeviceTasks         Operation = "devices.tasks.list"
-	OpResolveTaskID           Operation = "tasks.resolve"
-	OpUpdateCredPasswords     Operation = "tasks.credentials.update"
-	OpCancelCredUpdate        Operation = "tasks.credentials.cancel"
+	OpRequestTaskStatistics    Operation = "tasks.statistics.request"
+	OpGetTaskByRevision        Operation = "tasks.revision.get"
+	OpRestoreTaskFromRevision  Operation = "tasks.revision.restore"
+	OpImportTask               Operation = "tasks.import"
+	OpCommitImportedTask       Operation = "tasks.import.commit"
+	OpGetHostTaskData          Operation = "host_tasks.data.get"
+	OpCreateHostTask           Operation = "host_tasks.create"
+	OpUpdateHostTask           Operation = "host_tasks.update"
+	OpDeleteHostTask           Operation = "host_tasks.delete"
+	OpSetHostTaskStartEvent    Operation = "host_tasks.start_event.set"
+	OpGetHostTaskStartEvent    Operation = "host_tasks.start_event.get"
+	OpGetTaskStats2            Operation = "tasks.stats2.get"
+	OpGetTaskHistory           Operation = "tasks.history.get"
+	OpGetTaskData              Operation = "tasks.data.get"
+	OpCreateTask               Operation = "tasks.create"
+	OpUpdateTask               Operation = "tasks.update"
+	OpAddHostToTask            Operation = "tasks.hosts.add"
+	OpSetTaskStartEvent        Operation = "tasks.start_event.set"
+	OpGetTaskStartEvent        Operation = "tasks.start_event.get"
+	OpListDeviceTasks          Operation = "devices.tasks.list"
+	OpResolveTaskID            Operation = "tasks.resolve"
+	OpUpdateCredPasswords      Operation = "tasks.credentials.update"
+	OpCancelCredUpdate         Operation = "tasks.credentials.cancel"
+	OpGetTaskDeployment        Operation = "tasks.deployment.get"
+	OpRunDeploymentTask        Operation = "tasks.deployment.run"
+	OpCreateManualInstallation Operation = "deployments.install.create"
 )
 
 // TaskClosureDescriptors returns descriptors for task closure methods.
@@ -137,14 +140,17 @@ func TaskClosureDescriptors() []OperationDescriptor {
 		deleteDesc(OpDeleteHostTask, "deleteHostTask", EvidenceDocumented, "HostTasks.DeleteTask"),
 		updateDesc(OpSetHostTaskStartEvent, "setHostTaskStartEvent", BlastRadiusTarget, "HostTasks.SetTaskStartEvent"),
 		readDesc(OpGetHostTaskStartEvent, "getHostTaskStartEvent", "HostTasks.GetTaskStartEvent"),
-		readDesc(OpGetTaskStats2, "getTaskStats2", "Tasks.GetTaskStatistics2"),
+		readDesc(OpGetTaskStats2, "getTaskStats2", "Tasks.GetTaskStatistics2", "Tasks.GetTaskGroup"),
 		readDesc(OpGetTaskHistory, "getTaskHistory", "Tasks.GetTaskHistory"),
 		readDesc(OpGetTaskData, "getTaskData", "Tasks.GetTaskData"),
+		readDesc(OpGetTaskDeployment, "getTaskDeployment", "Tasks.GetTask", "Tasks.GetTaskGroup", "Tasks.GetTaskData", "Tasks.GetTaskStartEvent", "Tasks.GetTaskStatistics2", "Tasks.GetTaskStatistics", "PackagesApi.GetPackageInfo2", "HostGroup.FindHosts", "HostGroup.GetHostInfo", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "HostGroup.GetSubgroups", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"),
 		updateDesc(OpCreateTask, "createTask", BlastRadiusTarget, "Tasks.AddTask"),
+		withPrecondition(updateDesc(OpCreateManualInstallation, "createManualInstallation", BlastRadiusTarget, "Tasks.AddTask", "Tasks.GetTaskGroup", "Tasks.GetTask", "Tasks.GetTaskData", "Tasks.GetTaskStartEvent", "Tasks.GetTaskStatistics2", "PackagesApi.GetPackageInfo2", "HostGroup.FindHosts", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"), PreconditionFingerprint),
 		withPrecondition(updateDesc(OpUpdateTask, "updateTask", BlastRadiusTarget, "Tasks.UpdateTask"), PreconditionFingerprint),
 		updateDesc(OpAddHostToTask, "addHostToTask", BlastRadiusTarget, "Tasks.AddHostToTask"),
 		updateDesc(OpSetTaskStartEvent, "setTaskStartEvent", BlastRadiusTarget, "Tasks.SetTaskStartEvent"),
 		readDesc(OpGetTaskStartEvent, "getTaskStartEvent", "Tasks.GetTaskStartEvent"),
+		withPrecondition(execDesc(OpRunDeploymentTask, "runDeploymentTask", DurationKSCTask, "Tasks.RunTask", "Tasks.GetTaskGroup", "Tasks.GetTask", "Tasks.GetTaskData", "Tasks.GetTaskStartEvent", "Tasks.GetTaskStatistics2", "Tasks.GetTaskStatistics", "PackagesApi.GetPackageInfo2", "HostGroup.FindHosts", "HostGroup.GetHostInfo", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned", "HostGroup.GetSubgroups", "ChunkAccessor.GetItemsChunk", "ChunkAccessor.Release"), PreconditionFingerprint),
 		readDesc(OpListDeviceTasks, "listDeviceTasks", "Tasks.GetAllTasksOfHost"),
 		readDesc(OpResolveTaskID, "resolveTaskId", "Tasks.ResolveTaskId"),
 		withWriteOnlySecrets(execDesc(OpUpdateCredPasswords, "updateTaskCredPasswords", DurationBounded, "Tasks.UpdateCredPasswords")),

@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	adapter "github.com/like-a-freedom/ksc-api-adapter"
@@ -44,15 +46,197 @@ func (h *Handler) serveTaskRun(w *responseWriter, r *http.Request, requestID str
 }
 
 func (h *Handler) serveTaskSuspend(w *responseWriter, r *http.Request, requestID string) {
-	h.serveActionByStrRef(w, r, requestID, "/v1/tasks/{ref}/suspend", "suspendTask", adapter.RefKindTask, http.StatusOK, h.client.Tasks().Suspend)
+	h.serveTaskControl(w, r, requestID, "suspend", "suspendTask", h.client.Tasks().Suspend)
 }
 
 func (h *Handler) serveTaskResume(w *responseWriter, r *http.Request, requestID string) {
-	h.serveActionByStrRef(w, r, requestID, "/v1/tasks/{ref}/resume", "resumeTask", adapter.RefKindTask, http.StatusOK, h.client.Tasks().Resume)
+	h.serveTaskControl(w, r, requestID, "resume", "resumeTask", h.client.Tasks().Resume)
 }
 
 func (h *Handler) serveTaskCancel(w *responseWriter, r *http.Request, requestID string) {
-	h.serveActionByStrRef(w, r, requestID, "/v1/tasks/{ref}/cancel", "cancelTask", adapter.RefKindTask, http.StatusOK, h.client.Tasks().Cancel)
+	h.serveTaskControl(w, r, requestID, "cancel", "cancelTask", h.client.Tasks().Cancel)
+}
+
+func (h *Handler) serveTaskControl(w *responseWriter, r *http.Request, requestID, action, openAPIID string, mutate func(context.Context, string) error) {
+	pattern := "/v1/tasks/{ref}/" + action
+	resolve := func(ctx context.Context) (any, adapter.ETag, error) {
+		id, ok := pathRef(pattern, r.URL.Path)
+		if !ok {
+			return nil, adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
+		}
+		taskID, valid := h.client.VerifyResourceRef(id, adapter.RefKindTask)
+		if !valid {
+			return nil, adapter.ETag{}, &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
+		}
+		current, tag, err := h.readTaskControlConfiguration(ctx, taskID)
+		return current, tag, err
+	}
+	expectedHeader := r.Header.Get("If-Match")
+	check := func(ctx context.Context, id string) error {
+		_, currentTag, err := h.readTaskControlConfiguration(ctx, id)
+		if err != nil {
+			return err
+		}
+		expected, parseErr := adapter.ParseStrongETag(expectedHeader)
+		if parseErr != nil || !expected.Equal(currentTag) {
+			return &adapter.Error{Code: adapter.ErrPreconditionFailed, Message: "task configuration changed since preview"}
+		}
+		stats, err := h.client.Tasks().ControlCounters(ctx, id)
+		if err != nil {
+			return err
+		}
+		return taskControlStateError(stats, action)
+	}
+	h.serveActionByStrRefResolveAndCheck(w, r, requestID, pattern, openAPIID, adapter.RefKindTask, http.StatusOK, resolve, check, mutate)
+}
+
+func (h *Handler) serveTaskControlPreview(w *responseWriter, r *http.Request, requestID, pattern, openAPIID, action string) {
+	raw, ok := pathRef(pattern, r.URL.Path)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+		return
+	}
+	id, ok := h.client.VerifyResourceRef(raw, adapter.RefKindTask)
+	if !ok {
+		WriteProblem(w, http.StatusNotFound, string(adapter.ErrNotFound), "Resource not found", requestID, "", nil)
+		return
+	}
+	current, tag, stats, err := h.readTaskControlSnapshot(r.Context(), id)
+	if err != nil {
+		h.writeOperationError(w, requestID, err)
+		return
+	}
+	for _, name := range []string{"Running", "Paused", "Scheduled"} {
+		if stats.HasCounter(name) {
+			current[strings.ToLower(name)+"_instances"] = statsCounter(stats, name)
+		}
+	}
+	count, stateErr := taskControlAffected(stats, action)
+	var proposed any
+	var risks []adapter.RiskItem
+	if stateErr == nil {
+		proposed = map[string]any{"ref": raw, "action": action}
+	} else {
+		var apiErr *adapter.Error
+		message := "KSC did not confirm an eligible task instance"
+		code := "task_control_state_unconfirmed"
+		if errors.As(stateErr, &apiErr) {
+			message = apiErr.Message
+			if action == "cancel" && stats.HasCounter("Scheduled") && stats.Scheduled > 0 && (!stats.HasCounter("Running") || stats.Running == 0) && (!stats.HasCounter("Paused") || stats.Paused == 0) {
+				code = "scheduled_count_not_a_live_instance"
+				message = "the aggregate Scheduled counter does not confirm a live running or paused instance"
+			}
+		}
+		risks = append(risks, adapter.RiskItem{Code: code, Message: message})
+	}
+	unknowns := []string{"endpoint_application_not_verified_by_preview"}
+	desc, _ := adapter.LookupDescriptorByOpenAPIID(openAPIID)
+	h.writePreviewCtx(r.Context(), w, requestID, desc, tag.HeaderValue(), current, proposed, &count, risks, unknowns)
+}
+
+func statsCounter(stats adapter.TaskControlCounters, name string) int64 {
+	switch name {
+	case "Running":
+		return stats.Running
+	case "Paused":
+		return stats.Paused
+	case "Scheduled":
+		return stats.Scheduled
+	default:
+		return 0
+	}
+}
+
+func taskControlStateError(stats adapter.TaskControlCounters, action string) error {
+	_, err := taskControlAffected(stats, action)
+	return err
+}
+
+func taskControlAffected(stats adapter.TaskControlCounters, action string) (int, error) {
+	switch action {
+	case "suspend":
+		if !stats.HasCounter("Running") || stats.Running <= 0 {
+			return 0, &adapter.Error{Code: adapter.ErrConflict, Message: "task has no confirmed running instances"}
+		}
+		return taskControlCount(stats.Running)
+	case "resume":
+		if !stats.HasCounter("Paused") || stats.Paused <= 0 {
+			return 0, &adapter.Error{Code: adapter.ErrConflict, Message: "task has no confirmed paused instances"}
+		}
+		return taskControlCount(stats.Paused)
+	case "cancel":
+		if !stats.HasCounter("Running") || !stats.HasCounter("Paused") {
+			return 0, &adapter.Error{Code: adapter.ErrConflict, Message: "task running and paused counters are not both available"}
+		}
+		if stats.Running <= 0 && stats.Paused <= 0 {
+			return 0, &adapter.Error{Code: adapter.ErrConflict, Message: "task has no confirmed running or paused instances"}
+		}
+		return taskControlCount(stats.Running, stats.Paused)
+	default:
+		return 0, &adapter.Error{Code: adapter.ErrInvalidRequest, Message: "unsupported task control"}
+	}
+}
+
+func taskControlCount(values ...int64) (int, error) {
+	maxInt := int64(^uint(0) >> 1)
+	var total int64
+	for _, value := range values {
+		if value < 0 || value > maxInt-total {
+			return 0, &adapter.Error{Code: adapter.ErrConflict, Message: "task instance count exceeds the supported control scope"}
+		}
+		total += value
+	}
+	return int(total), nil
+}
+
+func (h *Handler) readTaskControlSnapshot(ctx context.Context, id string) (map[string]any, adapter.ETag, adapter.TaskControlCounters, error) {
+	current, tag, err := h.readTaskControlConfiguration(ctx, id)
+	if err != nil {
+		return nil, adapter.ETag{}, adapter.TaskControlCounters{}, err
+	}
+	stats, err := h.client.Tasks().ControlCounters(ctx, id)
+	if err != nil {
+		return nil, adapter.ETag{}, adapter.TaskControlCounters{}, err
+	}
+	return current, tag, stats, nil
+}
+
+func (h *Handler) readTaskControlConfiguration(ctx context.Context, id string) (map[string]any, adapter.ETag, error) {
+	task, err := h.client.Tasks().Get(ctx, id)
+	if err != nil {
+		return nil, adapter.ETag{}, err
+	}
+	data, err := h.client.Tasks().GetData(ctx, id)
+	if err != nil {
+		return nil, adapter.ETag{}, err
+	}
+	event, err := h.client.Tasks().GetStartEvent(ctx, id)
+	if err != nil {
+		return nil, adapter.ETag{}, err
+	}
+	config := struct {
+		Task  any
+		Data  any
+		Event any
+	}{task, data, event}
+	tag, err := adapter.NewFingerprintETag(config)
+	if err != nil {
+		return nil, adapter.ETag{}, &adapter.Error{Code: adapter.ErrInternalError, Message: "could not fingerprint task control configuration", Err: err}
+	}
+	current := map[string]any{}
+	if task.DisplayName != "" {
+		current["name"] = task.DisplayName
+	}
+	if task.Name != "" {
+		current["task_type"] = task.Name
+	}
+	if task.ProductName != "" {
+		current["product"] = task.ProductName
+	}
+	if task.Version != "" {
+		current["product_version"] = task.Version
+	}
+	return current, tag, nil
 }
 
 func (h *Handler) serveTaskDelete(w *responseWriter, r *http.Request, requestID string) {
@@ -290,6 +474,10 @@ func tasksRoutes() []route {
 		{method: http.MethodPost, path: "/v1/devices/{ref}/task-history", operationID: "listDeviceTaskEvents", serve: (*Handler).serveDeviceTaskEvents},
 		{method: http.MethodPost, path: "/v1/tasks/search", operationID: "searchTasks", serve: (*Handler).serveTaskSearch},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}", operationID: "getTask", serve: (*Handler).serveTaskGet},
+		{method: http.MethodGet, path: "/v1/tasks/{ref}/deployment", operationID: "getTaskDeployment", serve: (*Handler).serveTaskDeployment},
+		{method: http.MethodGet, path: "/v1/packages/{ref}/deployment", operationID: "getDeploymentPackage", serve: (*Handler).serveDeploymentPackage},
+		{method: http.MethodPost, path: "/v1/tasks/{ref}/deployment/run/preview", operationID: "previewRunDeploymentTask", serve: (*Handler).serveDeploymentRunPreview},
+		{method: http.MethodPost, path: "/v1/tasks/{ref}/deployment/run", operationID: "runDeploymentTask", serve: (*Handler).serveDeploymentRun},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/stats", operationID: "getTaskStats", serve: (*Handler).serveTaskStats},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/group", operationID: "getTaskGroup", serve: (*Handler).serveTaskGroup},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/export", operationID: "exportTask", serve: (*Handler).serveTaskExport},
@@ -348,6 +536,8 @@ func taskClosureRoutes() []route {
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/history-iterator", operationID: "getTaskHistory", serve: (*Handler).serveTaskHistory},
 		{method: http.MethodGet, path: "/v1/tasks/{ref}/data", operationID: "getTaskData", serve: (*Handler).serveTaskDataGet},
 		{method: http.MethodPost, path: "/v1/tasks", operationID: "createTask", serve: (*Handler).serveTaskCreate},
+		{method: http.MethodPost, path: "/v1/deployments/install/preview", operationID: "previewCreateManualInstallation", serve: (*Handler).serveManualInstallationPreview},
+		{method: http.MethodPost, path: "/v1/deployments/install", operationID: "createManualInstallation", serve: (*Handler).serveManualInstallationCreate},
 		{method: http.MethodPatch, path: "/v1/tasks/{ref}", operationID: "updateTask", serve: (*Handler).serveTaskUpdate},
 		{method: http.MethodPost, path: "/v1/tasks/{ref}/hosts/add", operationID: "addHostToTask", serve: (*Handler).serveTaskAddHost},
 		{method: http.MethodPatch, path: "/v1/tasks/{ref}/start-event", operationID: "setTaskStartEvent", serve: (*Handler).serveTaskSetStartEvent},

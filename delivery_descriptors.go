@@ -8,6 +8,7 @@ const (
 	OpListPackages            Operation = "packages.list"
 	OpListPackages2           Operation = "packages.v2.list"
 	OpGetPackageInfo          Operation = "packages.get"
+	OpGetDeploymentPackage    Operation = "packages.deployment.get"
 	OpListExecutablePackages  Operation = "packages.executables.list"
 	OpDeletePackage           Operation = "packages.delete"
 	OpDeleteExecutablePackage Operation = "packages.executables.delete"

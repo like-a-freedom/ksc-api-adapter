@@ -20,6 +20,7 @@ type WritePipelineConfig struct {
 	KSCAccount         string
 	CallerIdentity     string
 	IsBulk             bool
+	RequireIfMatch     bool
 	AsyncActionMaxWait time.Duration
 	Descriptor         adapter.OperationDescriptor
 	Policy             *adapter.CapabilityPolicy
@@ -210,7 +211,7 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 	}
 
 	// Step 6: mandatory If-Match policy (428) on single-target routes.
-	if !cfg.IsBulk && cfg.Policy.RequiresIfMatch(cfg.Descriptor) && !hasIfMatch {
+	if !cfg.IsBulk && (cfg.RequireIfMatch || cfg.Policy.RequiresIfMatch(cfg.Descriptor)) && !hasIfMatch {
 		WriteProblem(w, http.StatusPreconditionRequired, string(adapter.ErrPreconditionRequired), "If-Match header is required for this operation", requestID, "", nil)
 		emitAudit(adapter.OutcomeRejected, "", http.StatusPreconditionRequired, adapter.ErrPreconditionRequired)
 		return
@@ -264,12 +265,18 @@ func executeWritePipeline(w http.ResponseWriter, r *http.Request, requestID, ref
 	if cfg.CheckState != nil {
 		if err := cfg.CheckState(ctx, ref); err != nil {
 			msg := "Operation conflicts with current resource state"
+			status := http.StatusConflict
+			code := adapter.ErrConflict
 			var apiErr *adapter.Error
 			if errors.As(err, &apiErr) && apiErr.Message != "" {
 				msg = apiErr.Message
+				if apiErr.Code == adapter.ErrPreconditionFailed {
+					status = http.StatusPreconditionFailed
+					code = adapter.ErrPreconditionFailed
+				}
 			}
-			WriteProblem(w, http.StatusConflict, string(adapter.ErrConflict), msg, requestID, "", nil)
-			emitAudit(adapter.OutcomeRejected, "", http.StatusConflict, adapter.ErrConflict)
+			WriteProblem(w, status, string(code), msg, requestID, "", nil)
+			emitAudit(adapter.OutcomeRejected, "", status, code)
 			return
 		}
 	}

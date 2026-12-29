@@ -7,6 +7,7 @@ func DeliveryAccessDescriptors() []OperationDescriptor {
 		readDesc(OpListPackages, "listPackages", "PackagesApi.GetPackages"),
 		readDesc(OpListPackages2, "listPackages2", "PackagesApi.GetPackages2"),
 		readDesc(OpGetPackageInfo, "getPackageInfo", "PackagesApi.GetPackageInfo"),
+		readDesc(OpGetDeploymentPackage, "getDeploymentPackage", "PackagesApi.GetPackageInfo2", "HostGroup.FindHosts", "HostGroup.GetHostInfo", "HostGroup.GroupIdGroups", "HostGroup.GroupIdUnassigned"),
 		readDesc(OpListExecutablePackages, "listExecutablePackages", "PackagesApi.GetExecutablePackages"),
 		withPrecondition(deleteDesc(OpDeletePackage, "deletePackage", EvidenceDocumented, "PackagesApi.RemovePackage"), PreconditionFingerprint),
 		deleteDesc(OpDeleteExecutablePackage, "deleteExecutablePackage", EvidenceDocumented, "PackagesApi.DeleteExecutablePkg"),

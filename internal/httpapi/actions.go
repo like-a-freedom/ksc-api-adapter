@@ -65,12 +65,17 @@ func (h *Handler) serveActionByStrRef(w *responseWriter, r *http.Request, reques
 }
 
 func (h *Handler) serveActionByStrRefResolve(w *responseWriter, r *http.Request, requestID, pattern, openAPIID string, kind adapter.RefKind, status int, resolve etagResolver, fn func(context.Context, string) error) {
+	h.serveActionByStrRefResolveAndCheck(w, r, requestID, pattern, openAPIID, kind, status, resolve, nil, fn)
+}
+
+func (h *Handler) serveActionByStrRefResolveAndCheck(w *responseWriter, r *http.Request, requestID, pattern, openAPIID string, kind adapter.RefKind, status int, resolve etagResolver, checkState func(context.Context, string) error, fn func(context.Context, string) error) {
 	desc, _ := adapter.LookupDescriptorByOpenAPIID(openAPIID)
 	raw, _ := pathRef(pattern, r.URL.Path)
 	executeWritePipeline(w, r, requestID, raw, WritePipelineConfig{
 		TargetGeneration: h.client.TargetGeneration(), KSCAccount: h.kscAccount,
 		Descriptor: desc, Policy: h.policy, AuditSink: h.auditSink, Logger: h.logger,
-		VerifyMAC: func(ref string) bool { _, ok := h.client.VerifyResourceRef(ref, kind); return ok },
+		RequireIfMatch: checkState != nil,
+		VerifyMAC:      func(ref string) bool { _, ok := h.client.VerifyResourceRef(ref, kind); return ok },
 		Resolve: func(ctx context.Context, ref string) (adapter.ETag, error) {
 			id, ok := h.client.VerifyResourceRef(ref, kind)
 			if !ok {
@@ -86,6 +91,16 @@ func (h *Handler) serveActionByStrRefResolve(w *responseWriter, r *http.Request,
 			_ = id
 			_, tag, err := resolve(ctx)
 			return tag, err
+		},
+		CheckState: func(ctx context.Context, ref string) error {
+			if checkState == nil {
+				return nil
+			}
+			id, ok := h.client.VerifyResourceRef(ref, kind)
+			if !ok {
+				return &adapter.Error{Code: adapter.ErrNotFound, Message: "resource not found"}
+			}
+			return checkState(ctx, id)
 		},
 		MutateAny: func(ctx context.Context, _ time.Duration) (any, string, adapter.Outcome, adapter.Guarantee, *adapter.ReconcileHint, int, error) {
 			id, ok := h.client.VerifyResourceRef(raw, kind)
@@ -136,6 +151,11 @@ func serveActionPreview[T any](pattern, openAPIID, action string, kind adapter.R
 }
 
 func serveTaskActionPreview(pattern, openAPIID, action string) func(*Handler, *responseWriter, *http.Request, string) {
+	if action == "suspend" || action == "resume" || action == "cancel" {
+		return func(h *Handler, w *responseWriter, r *http.Request, requestID string) {
+			h.serveTaskControlPreview(w, r, requestID, pattern, openAPIID, action)
+		}
+	}
 	var risks []adapter.RiskItem
 	if action == "delete" {
 		risks = []adapter.RiskItem{{Code: "irreversible_delete", Message: "Deleting a task removes its configuration and history"}}

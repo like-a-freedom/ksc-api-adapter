@@ -48,6 +48,8 @@ func createdLocation(op adapter.Operation, payload any) string {
 	switch op {
 	case adapter.OpCreateTask:
 		return "/v1/tasks/" + ref
+	case adapter.OpCreateManualInstallation:
+		return "/v1/tasks/" + ref + "/deployment"
 	case adapter.OpCreateQuery, adapter.OpImportQuery:
 		return "/v1/queries/" + ref
 	case adapter.OpCreateReport:

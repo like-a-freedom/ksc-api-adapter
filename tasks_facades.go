@@ -3,6 +3,7 @@ package kscapiadapter
 import (
 	"context"
 	jsontext "encoding/json/jsontext"
+	"slices"
 	"strings"
 
 	kscapi "github.com/like-a-freedom/ksc-api-adapter/internal/kscapi"
@@ -41,26 +42,78 @@ func (t *Tasks) Stats(ctx context.Context, taskID string) (kscapi.TaskStatistics
 	return out, nil
 }
 
+// TaskControlCounters is the typed counter projection used to preview safe
+// suspend, resume, and cancel operations without exposing native statistics.
+type TaskControlCounters struct {
+	Running           int64    `json:"running"`
+	Paused            int64    `json:"paused"`
+	Scheduled         int64    `json:"scheduled"`
+	AvailableCounters []string `json:"available_counters"`
+}
+
+func (s TaskControlCounters) HasCounter(name string) bool {
+	return slices.Contains(s.AvailableCounters, name)
+}
+
+// ControlCounters returns only the counters needed to establish an active
+// task-control scope. Missing counters remain distinguishable from zero.
+func (t *Tasks) ControlCounters(ctx context.Context, taskID string) (TaskControlCounters, error) {
+	stats, err := t.Stats(ctx, taskID)
+	if err != nil {
+		return TaskControlCounters{}, err
+	}
+	return TaskControlCounters{
+		Running: stats.Running, Paused: stats.Paused, Scheduled: stats.Scheduled,
+		AvailableCounters: slices.Clone(stats.AvailableCounters),
+	}, nil
+}
+
 func (t *Tasks) Run(ctx context.Context, taskID string) error {
 	return t.client.runExtOp(ctx, OpRunTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
 		return t.client.native.RunTask(ctx, b, taskID)
 	})
 }
 
+func (t *Tasks) authorizeTaskControl(ctx context.Context, b *kscapi.Budget, operation Operation, taskID string) error {
+	groupID, err := t.currentGroup(ctx, b, OpGetTask, taskID)
+	if err != nil {
+		return err
+	}
+	descriptor, ok := LookupDescriptor(operation)
+	if !ok {
+		return apiError(ErrInternalError, "task control operation is not registered", nil)
+	}
+	intent := Intent{Operation: operation, Impact: descriptor.Impact, TargetGeneration: t.client.generation}
+	if groupID >= 0 {
+		resolvedGroupID := int(groupID)
+		intent.ResolvedGroupID = &resolvedGroupID
+	}
+	return t.client.authorize(ctx, intent)
+}
+
 func (t *Tasks) Suspend(ctx context.Context, taskID string) error {
 	return t.client.runExtOp(ctx, OpSuspendTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if err := t.authorizeTaskControl(ctx, b, OpSuspendTask, taskID); err != nil {
+			return err
+		}
 		return t.client.native.SuspendTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Resume(ctx context.Context, taskID string) error {
 	return t.client.runExtOp(ctx, OpResumeTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if err := t.authorizeTaskControl(ctx, b, OpResumeTask, taskID); err != nil {
+			return err
+		}
 		return t.client.native.ResumeTask(ctx, b, taskID)
 	})
 }
 
 func (t *Tasks) Cancel(ctx context.Context, taskID string) error {
 	return t.client.runExtOp(ctx, OpCancelTask, 0, func(ctx context.Context, b *kscapi.Budget, _ *telemetry.Trace) error {
+		if err := t.authorizeTaskControl(ctx, b, OpCancelTask, taskID); err != nil {
+			return err
+		}
 		return t.client.native.CancelTask(ctx, b, taskID)
 	})
 }
