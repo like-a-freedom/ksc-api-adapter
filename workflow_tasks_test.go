@@ -120,7 +120,7 @@ const workflowTaskEvent = `{"type":"params","value":{"KLVSRV_ID":0,"hostname":"h
 func workflowEvidenceRoute(t *testing.T, w http.ResponseWriter, call kscapitest.Call, row string, failRange bool) bool {
 	t.Helper()
 	switch call.Method {
-	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus":
+	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx":
 		writeResponse(t, w, `{"strHostIteratorId":"workflow-results"}`)
 	case "/api/v1.0/Tasks.GetHostStatusRecordsCount", "/api/v1.0/EventProcessing.GetRecordCount":
 		writeResponse(t, w, `{"PxgRetVal":1}`)
@@ -146,7 +146,7 @@ func TestWorkflowTaskResultsPreserveLatestTargetSemanticsAndMissingTimes(t *test
 	key := workflowKey(t)
 	var resetBody string
 	c, peer := newWorkflowClient(t, key, nil, func(w http.ResponseWriter, _ *http.Request, call kscapitest.Call) bool {
-		if call.Method == "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus" {
+		if call.Method == "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx" {
 			resetBody = string(call.Body)
 		}
 		return workflowEvidenceRoute(t, w, call, workflowHostResult, false)
@@ -162,8 +162,33 @@ func TestWorkflowTaskResultsPreserveLatestTargetSemanticsAndMissingTimes(t *test
 	if item.State != "failed" || item.StateCode != 16 || item.Attempts == nil || *item.Attempts != 2 || item.StartedAt != nil || item.FinishedAt != nil || item.Details != "installer failed" || item.SourceEventID != "9007199254740993" || item.RecordRef == nil {
 		t.Fatalf("task result lost available values or invented timestamps: %+v", item)
 	}
-	if !strings.Contains(resetBody, `"nHostStateMask":16`) || !strings.Contains(resetBody, `"state_descr"`) {
-		t.Fatalf("result state/details were not requested: %s", resetBody)
+	var request struct {
+		Mask   int      `json:"nHostStateMask"`
+		Fields []string `json:"pFields2Return"`
+		Order  []struct {
+			Type  string `json:"type"`
+			Value struct {
+				Name string `json:"Name"`
+				Asc  bool   `json:"Asc"`
+			} `json:"value"`
+		} `json:"pFields2Order"`
+	}
+	if err := json.Unmarshal([]byte(resetBody), &request); err != nil {
+		t.Fatalf("decode host status iterator request: %v", err)
+	}
+	hasDetails := false
+	for _, field := range request.Fields {
+		if field == "state_descr" {
+			hasDetails = true
+		}
+	}
+	if request.Mask != 16 || !hasDetails || len(request.Order) != len(request.Fields) {
+		t.Fatalf("result state/details or stable order were not requested: %+v", request)
+	}
+	for i, field := range request.Fields {
+		if request.Order[i].Type != "params" || request.Order[i].Value.Name != field || !request.Order[i].Value.Asc {
+			t.Errorf("host result order[%d] = %+v, want ascending %q", i, request.Order[i], field)
+		}
 	}
 	if count(peer.Calls(), "/api/v1.0/Tasks.ReleaseHostStatusIterator") != 1 {
 		t.Fatal("host status iterator was not released")

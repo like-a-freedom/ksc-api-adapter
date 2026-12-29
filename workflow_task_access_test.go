@@ -21,7 +21,7 @@ func workflowTaskAccessRoute(t *testing.T, w http.ResponseWriter, call kscapites
 		writeResponse(t, w, fmt.Sprintf(`{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-42","TASK_NAME":"Install","DisplayName":"Deploy","PRTS_TASK_GROUPID":%d}}}`, groupID))
 	case "/api/v1.0/Tasks.GetTaskStatistics", "/api/v1.0/Tasks.GetTaskStatistics2":
 		writeResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"2":1}}}`)
-	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus":
+	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx":
 		writeResponse(t, w, `{"strHostIteratorId":"access-results"}`)
 	case "/api/v1.0/Tasks.GetHostStatusRecordsCount":
 		writeResponse(t, w, `{"PxgRetVal":1}`)
@@ -60,7 +60,7 @@ func TestWorkflowTaskReadsRecheckCurrentGroupBeforeReturningData(t *testing.T) {
 		{name: "results", read: func(c *adapter.Client) error {
 			_, err := c.Tasks().Results(context.Background(), "task-42", adapter.TaskResultQuery{})
 			return err
-		}, blockedRPC: "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus"},
+		}, blockedRPC: "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx"},
 		{name: "history", read: func(c *adapter.Client) error {
 			_, err := c.Tasks().History(context.Background(), "task-42", adapter.TaskHistoryQuery{From: "2026-12-29T04:30:00Z", Until: "2026-12-29T05:30:00Z"})
 			return err

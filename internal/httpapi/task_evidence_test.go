@@ -24,7 +24,7 @@ func taskEvidencePeer(t *testing.T, rows string, n int) (*Handler, *kscapitest.P
 		switch call.Method {
 		case "/api/v1.0/HostGroup.GetHostInfo":
 			writeHTTPResponse(t, w, `{"PxgRetVal":{"KLHST_WKS_HOSTNAME":"private-host","KLHST_INSTANCEID":"inst-1","KLHST_WKS_GROUPID":0,"KLVSRV_ID":0,"KLHST_WKS_DN":"Desk"}}`)
-		case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus":
+		case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx":
 			writeHTTPResponse(t, w, `{"strHostIteratorId":"hidden-handle"}`)
 		case "/api/v1.0/Tasks.GetTaskGroup":
 			writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
@@ -80,8 +80,41 @@ func TestTaskWorkflowResults(t *testing.T) {
 		t.Fatal("details should be opt-in")
 	}
 	for _, call := range p.Calls() {
-		if strings.HasSuffix(call.Method, "ResetHostIteratorForTaskStatus") && strings.Contains(string(call.Body), "state_descr") && !strings.Contains(string(call.Body), `"nHostStateMask":16`) {
-			t.Error("wrong native mask")
+		if call.Method != "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx" {
+			continue
+		}
+		var request struct {
+			Mask   int      `json:"nHostStateMask"`
+			Fields []string `json:"pFields2Return"`
+			Order  []struct {
+				Type  string `json:"type"`
+				Value struct {
+					Name string `json:"Name"`
+					Asc  bool   `json:"Asc"`
+				} `json:"value"`
+			} `json:"pFields2Order"`
+		}
+		if err := json.Unmarshal(call.Body, &request); err != nil {
+			t.Fatalf("decode host status iterator request: %v", err)
+		}
+		hasDetails := false
+		for _, field := range request.Fields {
+			if field == "state_descr" {
+				hasDetails = true
+			}
+		}
+		wantMask := 127
+		if hasDetails {
+			wantMask = 16
+		}
+		if request.Mask != wantMask || len(request.Fields) == 0 || len(request.Order) != len(request.Fields) {
+			t.Errorf("host status fields/mask/order = %v/%d/%d", request.Fields, request.Mask, len(request.Order))
+			continue
+		}
+		for i, field := range request.Fields {
+			if request.Order[i].Type != "params" || request.Order[i].Value.Name != field || !request.Order[i].Value.Asc {
+				t.Errorf("host result order[%d] = %+v, want ascending %q", i, request.Order[i], field)
+			}
 		}
 	}
 	if countHTTPCalls(p.Calls(), "/api/v1.0/Tasks.ReleaseHostStatusIterator") != 2 {

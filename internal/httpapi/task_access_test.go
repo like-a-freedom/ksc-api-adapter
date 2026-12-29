@@ -30,6 +30,10 @@ func httpTaskAccessRoute(t *testing.T, w http.ResponseWriter, _ *http.Request, c
 		return true
 	}
 	switch call.Method {
+	case "/api/v1.0/HostGroup.GroupIdGroups":
+		writeHTTPResponse(t, w, `{"PxgRetVal":0}`)
+	case "/api/v1.0/HostGroup.GroupIdUnassigned":
+		writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
 	case "/api/v1.0/SrvView.ResetIterator":
 		writeHTTPResponse(t, w, `{"wstrIteratorId":"saved-task-ref-search"}`)
 	case "/api/v1.0/SrvView.GetRecordCount":
@@ -53,7 +57,7 @@ func workflowTaskAccessRouteHTTP(t *testing.T, w http.ResponseWriter, call kscap
 		writeHTTPResponse(t, w, fmt.Sprintf(`{"PxgRetVal":{"type":"params","value":{"TASK_UNIQUE_ID":"task-42","TASK_NAME":"Install","DisplayName":"Deploy","PRTS_TASK_GROUPID":%d}}}`, groupID))
 	case "/api/v1.0/Tasks.GetTaskStatistics", "/api/v1.0/Tasks.GetTaskStatistics2":
 		writeHTTPResponse(t, w, `{"PxgRetVal":{"type":"params","value":{"2":1}}}`)
-	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatus":
+	case "/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx":
 		writeHTTPResponse(t, w, `{"strHostIteratorId":"access-results"}`)
 	case "/api/v1.0/Tasks.GetHostStatusRecordsCount":
 		writeHTTPResponse(t, w, `{"PxgRetVal":1}`)
@@ -178,7 +182,7 @@ func TestTaskReferenceCannotBypassRevokedGroupAccessOverHTTP(t *testing.T) {
 	}
 	for _, method := range []string{
 		"/api/v1.0/Tasks.GetTask", "/api/v1.0/Tasks.GetTaskStatistics", "/api/v1.0/Tasks.GetTaskStatistics2",
-		"/api/v1.0/Tasks.ResetHostIteratorForTaskStatus", "/api/v1.0/Tasks.GetTaskHistory",
+		"/api/v1.0/Tasks.ResetHostIteratorForTaskStatusEx", "/api/v1.0/Tasks.GetTaskHistory",
 	} {
 		if countHTTPCalls(revokedCalls, method) != 0 {
 			t.Errorf("%s ran after the current group check was denied", method)
